@@ -13,7 +13,8 @@
  */
 
 function setupMecaviguezV2() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const SPREADSHEET_ID = '1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k';
+  const ss = SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.openById(SPREADSHEET_ID);
 
   // ── 1. Hoja: Solicitudes ────────────────────────────────────────────────
   setupSolicitudes(ss);
