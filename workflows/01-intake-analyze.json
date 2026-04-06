@@ -1,0 +1,770 @@
+{
+  "name": "[MECA] Intake & Analyze",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {},
+        "options": {}
+      },
+      "id": "f9644e2f-0a37-430f-81c0-b68ae68fb29f",
+      "name": "Gmail - Nuevos Emails",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1,
+      "position": [
+        -2592,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extrae subject, from, body y detecta PDFs adjuntos del email crudo de Gmail\nconst raw = $input.item.json;\n\n// --- Cabeceras ---\nconst headers = raw.payload?.headers || [];\nconst getHeader = (name) => (headers.find(h => h.name.toLowerCase() === name.toLowerCase())?.value || '');\nconst subject = getHeader('Subject');\nconst from    = getHeader('From');\nconst date    = getHeader('Date');\n\n// --- Decodificar base64url a texto ---\nfunction decodeB64(str) {\n  if (!str) return '';\n  try {\n    return Buffer.from(str.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');\n  } catch(e) { return ''; }\n}\n\n// --- Extraer texto plano del payload (recursivo) ---\nfunction extractText(payload) {\n  if (!payload) return '';\n  if (payload.mimeType === 'text/plain' && payload.body?.data) {\n    return decodeB64(payload.body.data);\n  }\n  if (payload.mimeType === 'text/html' && payload.body?.data && !extractText._plainFound) {\n    return decodeB64(payload.body.data).replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();\n  }\n  if (payload.parts) {\n    // Prioriza text/plain\n    const plain = payload.parts.find(p => p.mimeType === 'text/plain');\n    if (plain) return extractText(plain);\n    for (const part of payload.parts) {\n      const t = extractText(part);\n      if (t) return t;\n    }\n  }\n  return '';\n}\n\n// --- Detectar adjuntos PDF ---\nfunction detectPdf(payload) {\n  if (!payload) return false;\n  if ((payload.mimeType === 'application/pdf' || payload.filename?.endsWith('.pdf')) && payload.filename) return true;\n  if (payload.parts) return payload.parts.some(p => detectPdf(p));\n  return false;\n}\n\n// --- Detectar adjuntos de imagen (para planos como imágenes) ---\nfunction detectImage(payload) {\n  if (!payload) return false;\n  const imgTypes = ['image/jpeg','image/png','image/tiff','image/bmp'];\n  if (imgTypes.includes(payload.mimeType) && payload.filename) return true;\n  if (payload.parts) return payload.parts.some(p => detectImage(p));\n  return false;\n}\n\nconst bodyText = extractText(raw.payload) || raw.snippet || '';\nconst hasPdf   = detectPdf(raw.payload);\nconst hasImage = detectImage(raw.payload);\n\nreturn {\n  emailId:  raw.id,\n  threadId: raw.threadId,\n  subject,\n  from,\n  date,\n  bodyText: bodyText.substring(0, 4000),\n  hasPdf,\n  hasImage,\n  hasAttachment: hasPdf || hasImage,\n  snippet: raw.snippet || ''\n};"
+      },
+      "id": "992ea8ff-ae0e-40c0-8303-090936e49064",
+      "name": "Extraer Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2336,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list",
+          "cachedResultName": "GPT-4O-MINI"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=ASUNTO: {{ $json.subject }}\nDE: {{ $json.from }}\nFECHA: {{ $json.date }}\n\nCONTENIDO DEL EMAIL:\n{{ $json.bodyText }}\n\n¿Adjunto PDF?: {{ $json.hasPdf }}\n¿Adjunto imagen?: {{ $json.hasImage }}"
+            },
+            {
+              "content": "Eres el clasificador de emails de Mecaviguez, empresa de mecanizados industriales de precisión.\n\nTu única tarea: decidir si un email es una solicitud de presupuesto.\n\nCRITERIOS para isQuote = true (cualquiera de estos):\n- Pide precio, presupuesto, cotización, oferta o valoración económica\n- Menciona piezas, componentes, mecanizados, tornería, fresado, taladrado\n- Adjunta o menciona plano técnico, especificación, dibujo, pdf técnico\n- Indica materiales (acero, aluminio, latón, inox, bronce...) con medidas o diámetros\n- Menciona cantidades, series, lotes, unidades de fabricación\n- Describe una necesidad de fabricación o reproducción de piezas\n\nCRITERIOS para isQuote = false:\n- Newsletters, publicidad, spam\n- Facturas o confirmaciones de pago\n- Emails generales sin relación con mecanizados\n- Conversaciones internas sin solicitud concreta\n\nPara clientEmail: extrae el email del campo \"DE\" si es una dirección real. Si no hay una clara, devuelve vacío.\nPara clientName: extrae el nombre del remitente si aparece. Si no, devuelve vacío.\n\nDevuelve SOLO JSON válido, sin texto adicional:\n{\"isQuote\": bool, \"clientName\": \"string\", \"clientEmail\": \"string\", \"reason\": \"string (max 100 chars)\"}",
+              "role": "system"
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "options": {}
+      },
+      "id": "b6eeb2c9-10e0-4f85-b09d-6a7b84b2f070",
+      "name": "AI Clasificador",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [
+        -2128,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normaliza la respuesta de OpenAI y propaga todos los datos del email\nconst aiOut = $input.item.json.message?.content || $input.item.json;\n\n// Acceder a datos del nodo anterior (Extraer Email) en la cadena\nconst emailData = $('Extraer Email').item.json;\n\n// Asegurar que isQuote sea boolean\nlet isQuote = false;\nif (typeof aiOut.isQuote === 'boolean') isQuote = aiOut.isQuote;\nelse if (typeof aiOut.isQuote === 'string') isQuote = aiOut.isQuote === 'true';\n\nreturn {\n  // Resultado clasificación\n  isQuote,\n  clientName:  aiOut.clientName  || '',\n  clientEmail: aiOut.clientEmail || '',\n  aiReason:    aiOut.reason      || '',\n  // Datos del email (se propagarán al resto del workflow)\n  emailId:      emailData.emailId,\n  threadId:     emailData.threadId,\n  subject:      emailData.subject,\n  from:         emailData.from,\n  date:         emailData.date,\n  bodyText:     emailData.bodyText,\n  hasPdf:       emailData.hasPdf,\n  hasImage:     emailData.hasImage,\n  hasAttachment:emailData.hasAttachment,\n  snippet:      emailData.snippet\n};"
+      },
+      "id": "fa0e11f7-1d16-4657-9b42-ece1b44795e6",
+      "name": "Parsear Clasificación",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1808,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.isQuote }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "29da1788-6ac0-49a7-ba3f-a0cbd792ede1",
+      "name": "IF: ¿Es Presupuesto?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -1552,
+        368
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "62f74cbe-b1c3-4fb4-9e27-1df266c6e4fb",
+      "name": "No es presupuesto - Ignorar",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        -1296,
+        496
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.hasAttachment }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "99f6db05-72da-46a6-a13f-fa5211a0cc7e",
+      "name": "IF: Tiene Adjunto",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -1040,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extrae metadata del adjunto desde el payload original de Gmail\nconst gmailRaw = $('Gmail - Nuevos Emails').item.json;\nconst emailData = $('Parsear Clasificacion').item.json;\nconst payload = gmailRaw.payload;\n\nfunction findAttachments(part) {\n  if (!part) return [];\n  const results = [];\n  if (part.filename && part.body && part.body.attachmentId) {\n    results.push({\n      filename: part.filename,\n      mimeType: part.mimeType,\n      attachmentId: part.body.attachmentId,\n      size: part.body.size || 0,\n      embeddedData: part.body.data || null\n    });\n  }\n  if (part.parts) part.parts.forEach(p => findAttachments(p).forEach(a => results.push(a)));\n  return results;\n}\n\nconst allAttachments = findAttachments(payload);\nconst imgTypes = ['image/jpeg','image/png','image/tiff','image/webp','image/gif','image/bmp'];\nconst pdfAtt = allAttachments.find(a => a.mimeType === 'application/pdf');\nconst imgAtt = allAttachments.find(a => imgTypes.includes(a.mimeType));\nconst selected = pdfAtt || imgAtt;\n\nif (!selected) {\n  return { ...emailData, hasAttachment: false, attachment: null };\n}\n\nreturn {\n  ...emailData,\n  hasAttachment: true,\n  attachment: {\n    filename: selected.filename,\n    mimeType: selected.mimeType,\n    attachmentId: selected.attachmentId,\n    size: selected.size,\n    embeddedData: selected.embeddedData,\n    isImage: imgTypes.includes(selected.mimeType),\n    isPdf: selected.mimeType === 'application/pdf'\n  }\n};"
+      },
+      "id": "7039c6eb-eead-4b6e-8949-13a7c5260f08",
+      "name": "Extraer Info Adjunto",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -768,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://gmail.googleapis.com/gmail/v1/users/me/messages/{{ $json.emailId }}/attachments/{{ $json.attachment.attachmentId }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "options": {}
+      },
+      "id": "02c8aa3e-1d27-4c3e-90e1-eccb40537e07",
+      "name": "HTTP: Descargar Adjunto",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -512,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Extraer Info Adjunto').item.json.attachment.isImage }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f1211755-77be-47bb-895d-c8d3343f3124",
+      "name": "IF: Imagen o PDF",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -256,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Construye el payload para GPT-4o Vision con imagen en base64\nconst attachmentInfo = $('Extraer Info Adjunto').item.json.attachment;\nconst emailData = $('Parsear Clasificacion').item.json;\nconst downloaded = $('HTTP: Descargar Adjunto').item.json;\n\n// base64url -> base64 estandar\nlet b64 = (downloaded.data || attachmentInfo.embeddedData || '').replace(/-/g,'+').replace(/_/g,'/');\nwhile (b64.length % 4 !== 0) b64 += '=';\n\nconst dataUrl = 'data:' + attachmentInfo.mimeType + ';base64,' + b64;\n\nconst systemPrompt = \"Eres experto en mecanizados industriales de precision de la empresa Mecaviguez.\\nTu tarea: extraer especificaciones tecnicas de piezas mecanizadas.\\n\\nIdentifica y extrae:\\n- material: tipo exacto (acero F114, aluminio 6061-T6, inox 316L, laton CW614N, bronce, POM, nylon, etc.)\\n- dimensiones: diametros (en mm), longitudes, alturas, anchos\\n- tolerancias: cotas con tolerancias (+/- valores o grados IT)\\n- acabado: rugosidad Ra en micras, tratamiento termico o galvanico (niquelado, anodizado, etc.)\\n- roscas: tipo (M, G, NPT, UNC), diametro y paso\\n- cantidad: numero de piezas solicitadas\\n- operaciones: lista de operaciones necesarias [torneado, fresado, taladrado, rectificado, roscado, mandrinado, etc.]\\n- notas: instrucciones especiales, referencias, planos adjuntos, urgencia\\n- confianza: \\\"alta\\\" si hay datos suficientes, \\\"media\\\" si son parciales, \\\"baja\\\" si hay poca informacion\\n- campos_inciertos: lista de campos que no pudiste determinar con certeza\\n\\nDevuelve SOLO JSON valido, sin texto adicional:\\n{\\\"material\\\":null,\\\"dimensiones\\\":{\\\"diametro_mm\\\":null,\\\"longitud_mm\\\":null,\\\"otros\\\":{}},\\\"tolerancias\\\":null,\\\"acabado\\\":null,\\\"roscas\\\":null,\\\"cantidad\\\":null,\\\"operaciones\\\":[],\\\"notas\\\":null,\\\"confianza\\\":\\\"baja\\\",\\\"campos_inciertos\\\":[\\\"todos\\\"]}\";\n\nconst userText = 'Analiza este plano tecnico de mecanizado y extrae todas las especificaciones. Email original:\\n' +\n  'Asunto: ' + emailData.subject + '\\nDe: ' + emailData.from +\n  '\\nContenido: ' + emailData.bodyText.substring(0, 500);\n\nreturn {\n  ...emailData,\n  attachment: attachmentInfo,\n  analysisSource: 'imagen_vision',\n  openaiBody: JSON.stringify({\n    model: 'gpt-4o',\n    messages: [\n      { role: 'system', content: systemPrompt },\n      { role: 'user', content: [\n          { type: 'text', text: userText },\n          { type: 'image_url', image_url: { url: dataUrl, detail: 'high' } }\n      ]}\n    ],\n    response_format: { type: 'json_object' },\n    max_tokens: 2000\n  })\n};"
+      },
+      "id": "09430cb4-cb7a-4ccf-92d6-b571b3d57089",
+      "name": "Code: Payload Vision Imagen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.openaiBody }}",
+        "options": {}
+      },
+      "id": "fa373d1c-caeb-49fb-aaa8-092fe434762b",
+      "name": "HTTP: OpenAI Vision",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        272,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "e6d44b1c-5ca6-4bf9-b6ea-210bb981372f",
+      "name": "Merge: Img o PDF",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        736,
+        128
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "178f6ea8-97bf-49fd-a102-e57b2984f7ae",
+      "name": "Merge: Specs Finales",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        800,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4o",
+          "mode": "list",
+          "cachedResultName": "GPT-4O"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=Analiza esta solicitud de presupuesto (sin plano adjunto):\n\nASUNTO: {{ $json.subject }}\nDE: {{ $json.from }}\n\nCONTENIDO:\n{{ $json.bodyText }}"
+            },
+            {
+              "content": "Eres experto en mecanizados industriales de precision de la empresa Mecaviguez.\nTu tarea: extraer especificaciones tecnicas de piezas mecanizadas a partir de la informacion proporcionada.\n\nIdentifica siempre estos campos:\n- material: tipo exacto (acero F114, aluminio 6061-T6, inox 316L, laton CW614N, bronce, POM, nylon, etc.)\n- dimensiones: diametros (mm), longitudes, alturas, anchos\n- tolerancias: cotas con tolerancias (+/- valores o grados IT)\n- acabado: rugosidad Ra (micras), tratamiento termico o galvanico\n- roscas: tipo (M, G, NPT, UNC), diametro y paso\n- cantidad: numero de piezas solicitadas\n- operaciones: lista de operaciones necesarias [torneado, fresado, taladrado, rectificado, roscado, mandrinado, etc.]\n- notas: instrucciones especiales, referencias, urgencia\n- confianza: \"alta\" si tienes datos suficientes, \"media\" si son parciales, \"baja\" si hay poca informacion\n- campos_inciertos: lista de campos que no pudiste determinar con certeza\n\nDevuelve SOLO JSON valido, sin texto adicional:\n{\"material\":null,\"dimensiones\":{\"diametro_mm\":null,\"longitud_mm\":null,\"otros\":{}},\"tolerancias\":null,\"acabado\":null,\"roscas\":null,\"cantidad\":null,\"operaciones\":[],\"notas\":null,\"confianza\":\"baja\",\"campos_inciertos\":[\"todos\"]}",
+              "role": "system"
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "options": {}
+      },
+      "id": "470bac11-f8b4-4dc5-9d4e-e5c590515422",
+      "name": "OpenAI: Analizar Texto",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [
+        -768,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.item.json;\nconst emailData = $(\"Parsear Clasificación\").item.json;\n\nlet rawSpecs = {};\ntry {\n  const content = input.message ? input.message.content : input;\n  rawSpecs = typeof content === \"string\" ? JSON.parse(content) : content;\n} catch(e) {\n  rawSpecs = { notas: \"Error Texto: \" + e.message, confianza: \"baja\", campos_inciertos: [\"todos\"] };\n}\n\nreturn {\n  ...emailData,\n  attachment: null,\n  analysisSource: \"texto_email\",\n  rawSpecs\n};"
+      },
+      "id": "39af02e1-95a1-472a-85c5-bfb833b4326f",
+      "name": "Code: Parsear Texto",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -512,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const attachmentInfo = $(\"Extraer Info Adjunto\").item.json.attachment;\nconst emailData = $(\"Parsear Clasificación\").item.json;\nconst downloaded = $(\"HTTP: Descargar Adjunto\").item.json;\n\nlet b64 = (downloaded.data || attachmentInfo.embeddedData || \"\").replace(/-/g,\"+\").replace(/_/g,\"/\");\nwhile (b64.length % 4 !== 0) b64 += \"=\";\n\nlet extractedText = \"\";\ntry {\n  const buf = Buffer.from(b64, \"base64\");\n  const pdfStr = buf.toString(\"latin1\");\n  const btBlocks = pdfStr.match(/BT([\\s\\S]{1,2000}?)ET/g) || [];\n  btBlocks.forEach(block => {\n    const matches = block.match(/\\(([^)]{1,200})\\)/g) || [];\n    matches.forEach(m => {\n      const t = m.slice(1,-1).replace(/\\\\[0-9]{3}/g,\"\").replace(/\\\\n/g,\" \").trim();\n      if (t.length > 1 && /[a-zA-Z0-9\\.\\-]/.test(t)) extractedText += t + \" \";\n    });\n  });\n  extractedText = extractedText.substring(0, 3000).trim();\n} catch(e) { extractedText = \"\"; }\n\nreturn {\n  ...emailData,\n  attachment: attachmentInfo,\n  pdfExtractedText: extractedText || \"[PDF sin texto extraible - posiblemente escaneado]\",\n  pdfHasText: extractedText.length > 20,\n  analysisSource: extractedText.length > 20 ? \"pdf_texto\" : \"pdf_escaneado_email\"\n};"
+      },
+      "id": "b3a94764-4041-4688-93f9-8b4ea9bb9106",
+      "name": "Code: Extraer Texto PDF",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4o",
+          "mode": "list",
+          "cachedResultName": "GPT-4O"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=PDF adjunto: {{ $json.attachment.filename }}\n\nTexto extraido del plano:\n{{ $json.pdfExtractedText }}\n\nEmail original:\nAsunto: {{ $json.subject }}\n{{ $json.bodyText }}"
+            },
+            {
+              "content": "Eres experto en mecanizados industriales de precision de la empresa Mecaviguez.\nTu tarea: extraer especificaciones tecnicas de piezas mecanizadas a partir de la informacion proporcionada.\n\nIdentifica siempre estos campos:\n- material: tipo exacto (acero F114, aluminio 6061-T6, inox 316L, laton CW614N, bronce, POM, nylon, etc.)\n- dimensiones: diametros (mm), longitudes, alturas, anchos\n- tolerancias: cotas con tolerancias (+/- valores o grados IT)\n- acabado: rugosidad Ra (micras), tratamiento termico o galvanico\n- roscas: tipo (M, G, NPT, UNC), diametro y paso\n- cantidad: numero de piezas solicitadas\n- operaciones: lista de operaciones necesarias [torneado, fresado, taladrado, rectificado, roscado, mandrinado, etc.]\n- notas: instrucciones especiales, referencias, urgencia\n- confianza: \"alta\" si tienes datos suficientes, \"media\" si son parciales, \"baja\" si hay poca informacion\n- campos_inciertos: lista de campos que no pudiste determinar con certeza\n\nDevuelve SOLO JSON valido, sin texto adicional:\n{\"material\":null,\"dimensiones\":{\"diametro_mm\":null,\"longitud_mm\":null,\"otros\":{}},\"tolerancias\":null,\"acabado\":null,\"roscas\":null,\"cantidad\":null,\"operaciones\":[],\"notas\":null,\"confianza\":\"baja\",\"campos_inciertos\":[\"todos\"]}",
+              "role": "system"
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "options": {}
+      },
+      "id": "fcb82a48-4237-4546-8108-4a2edb21eeb6",
+      "name": "OpenAI: Analizar PDF",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [
+        272,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.item.json;\nconst emailData = $(\"Parsear Clasificación\").item.json;\nconst pdfData = $(\"Code: Extraer Texto PDF\").item.json;\n\nlet rawSpecs = {};\ntry {\n  const content = input.message ? input.message.content : input;\n  rawSpecs = typeof content === \"string\" ? JSON.parse(content) : content;\n} catch(e) {\n  rawSpecs = { notas: \"Error PDF: \" + e.message, confianza: \"baja\", campos_inciertos: [\"todos\"] };\n}\n\nreturn {\n  ...emailData,\n  attachment: pdfData.attachment,\n  analysisSource: pdfData.analysisSource,\n  rawSpecs\n};"
+      },
+      "id": "924ee4cc-9222-456d-b7d4-1e4858999adb",
+      "name": "Code: Parsear PDF",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        512,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.item.json;\nconst emailData = $(\"Parsear Clasificación\").item.json;\nconst attachmentInfo = $(\"Extraer Info Adjunto\").item.json.attachment;\n\nlet rawSpecs = {};\ntry {\n  const content = input.choices && input.choices[0]\n    ? input.choices[0].message.content\n    : input;\n  rawSpecs = typeof content === \"string\" ? JSON.parse(content) : content;\n} catch(e) {\n  rawSpecs = { notas: \"Error Vision: \" + e.message, confianza: \"baja\", campos_inciertos: [\"todos\"] };\n}\n\nreturn {\n  ...emailData,\n  attachment: attachmentInfo,\n  analysisSource: \"imagen_vision\",\n  rawSpecs\n};"
+      },
+      "id": "0958d6f8-ae6e-42ac-9c39-645564c37b66",
+      "name": "Code: Parsear Vision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        512,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.item.json;\nconst raw = input.rawSpecs || {};\n\nreturn {\n  emailId:     input.emailId,\n  threadId:    input.threadId,\n  subject:     input.subject,\n  from:        input.from,\n  date:        input.date,\n  clientName:  input.clientName,\n  clientEmail: input.clientEmail,\n  bodyText:    input.bodyText,\n  analysisSource:     input.analysisSource || \"desconocido\",\n  attachmentFilename: input.attachment ? input.attachment.filename : null,\n  specs: {\n    material:         raw.material         || null,\n    dimensiones: {\n      diametro_mm:    raw.dimensiones && raw.dimensiones.diametro_mm || null,\n      longitud_mm:    raw.dimensiones && raw.dimensiones.longitud_mm || null,\n      otros:          raw.dimensiones && raw.dimensiones.otros       || {}\n    },\n    tolerancias:      raw.tolerancias      || null,\n    acabado:          raw.acabado          || null,\n    roscas:           raw.roscas           || null,\n    cantidad:         raw.cantidad         || null,\n    operaciones:      Array.isArray(raw.operaciones) ? raw.operaciones : [],\n    notas:            raw.notas            || null,\n    confianza:        raw.confianza        || \"baja\",\n    campos_inciertos: Array.isArray(raw.campos_inciertos) ? raw.campos_inciertos : []\n  },\n  readyForPhase3: true,\n  timestamp: new Date().toISOString()\n};"
+      },
+      "id": "138c967d-c00b-473b-ab7c-7d7efef0e202",
+      "name": "Parsear y Normalizar Specs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        288
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "8e320900-8a92-4833-837c-bedfbf186792",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        4112,
+        752
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "antonpbee@gmail.com",
+        "subject": "=[⚠ ERROR MECAVIGUEZ] {{ $json.execution.error.message.substring(0, 80) }}",
+        "message": "=<p>Hola Alberto,</p><p>Se ha producido un error en el workflow de presupuestos automáticos de <strong>Mecaviguez</strong>.</p><hr><p><strong>🚨 Error:</strong><br><code>{{ $json.execution.error.message }}</code></p><p><strong>Workflow:</strong> {{ $json.workflow.name }}<br><strong>Ejecución ID:</strong> {{ $json.execution.id }}<br><strong>URL:</strong> <a href=\"{{ $json.execution.url }}\">Ver ejecución en n8n</a></p><hr><p><em>Es posible que el presupuesto de algún cliente no se haya enviado correctamente. Revisa la ejecución en n8n para ver qué email estaba procesando.</em></p><p>Sistema Mecaviguez</p>",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "Sistema Mecaviguez - Alertas"
+        }
+      },
+      "id": "46f89a28-6836-4002-bf22-9c50a6be8d35",
+      "name": "Gmail: Notificar Error",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        4496,
+        752
+      ],
+      "webhookId": "2bf39b4c-58c7-47ab-b089-8d96c992a460"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepara los datos de la solicitud para Google Sheets\nconst s = .item.json;\n\n// ID único basado en timestamp\nconst solicitudId = Date.now().toString();\n\n// Truncar email_body a 40.000 chars (límite seguro para Sheets)\nconst emailBody = (s.bodyText || '').substring(0, 40000);\n\n// JSON de specs normalizado\nconst specsJson = JSON.stringify(s.specs || {});\n\nreturn {\n  solicitud_id:      solicitudId,\n  fecha_recibida:    s.date || new Date().toISOString(),\n  email_cliente:     s.clientEmail || '',\n  nombre_cliente:    s.clientName  || '',\n  asunto:            s.subject     || '',\n  email_body:        emailBody,\n  attachment_url:    '',\n  attachment_tipo:   s.analysisSource || 'texto',\n  specs_json:        specsJson,\n  estado:            'pendiente',\n  notas_internas:    '',\n  // Pasar también para el email al gerente\n  _solicitud_id:     solicitudId,\n  _from:             s.from || '',\n  _subject:          s.subject || '',\n  _client_name:      s.clientName || '',\n  _analysis_source:  s.analysisSource || 'texto',\n  _specs_preview:    JSON.stringify(s.specs || {}).substring(0, 300),\n};"
+      },
+      "id": "c1b40428-1fe5-4979-bd2b-efa53acd35b0",
+      "name": "Code: Preparar Solicitud",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1480,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Solicitudes",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "121e9ef2-28d7-4df0-9839-f9a9ad985c0a",
+      "name": "Google Sheets: Append Solicitudes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1720,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "antonpbee@gmail.com",
+        "subject": "=[🔩 Nueva Solicitud] {{ ._subject }} - {{ ._client_name || ._from }}",
+        "message": "=<p>Hola Alberto,</p>\n<p><strong>Mecaviguez</strong> ha recibido una nueva solicitud de presupuesto que requiere tu revisión.</p>\n<hr>\n<p><strong>📧 Remitente:</strong> {{ ._from }}<br>\n<strong>Asunto:</strong> {{ ._subject }}<br>\n<strong>ID Solicitud:</strong> {{ ._solicitud_id }}</p>\n<p><strong>🔩 Tipo de análisis:</strong> {{ ._analysis_source }}</p>\n<p><strong>📋 Specs detectadas:</strong><br>\n<code>{{ ._specs_preview }}</code></p>\n<hr>\n<p>Accede a la web app para revisar, calcular el presupuesto y enviarlo al cliente.</p>\n<p>Sistema Mecaviguez</p>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "702ec97c-9871-4953-ba2f-6dc3b902b2d5",
+      "name": "Gmail: Notificar Gerente",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1960,
+        288
+      ]
+    }
+  ],
+  "connections": {
+    "Gmail - Nuevos Emails": {
+      "main": [
+        [
+          {
+            "node": "Extraer Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraer Email": {
+      "main": [
+        [
+          {
+            "node": "AI Clasificador",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Clasificador": {
+      "main": [
+        [
+          {
+            "node": "Parsear Clasificación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parsear Clasificación": {
+      "main": [
+        [
+          {
+            "node": "IF: ¿Es Presupuesto?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: ¿Es Presupuesto?": {
+      "main": [
+        [
+          {
+            "node": "IF: Tiene Adjunto",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No es presupuesto - Ignorar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Tiene Adjunto": {
+      "main": [
+        [
+          {
+            "node": "Extraer Info Adjunto",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "OpenAI: Analizar Texto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraer Info Adjunto": {
+      "main": [
+        [
+          {
+            "node": "HTTP: Descargar Adjunto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: Descargar Adjunto": {
+      "main": [
+        [
+          {
+            "node": "IF: Imagen o PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Imagen o PDF": {
+      "main": [
+        [
+          {
+            "node": "Code: Payload Vision Imagen",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code: Extraer Texto PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Payload Vision Imagen": {
+      "main": [
+        [
+          {
+            "node": "HTTP: OpenAI Vision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: OpenAI Vision": {
+      "main": [
+        [
+          {
+            "node": "Code: Parsear Vision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge: Img o PDF": {
+      "main": [
+        [
+          {
+            "node": "Merge: Specs Finales",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge: Specs Finales": {
+      "main": [
+        [
+          {
+            "node": "Parsear y Normalizar Specs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI: Analizar Texto": {
+      "main": [
+        [
+          {
+            "node": "Code: Parsear Texto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Parsear Texto": {
+      "main": [
+        [
+          {
+            "node": "Merge: Specs Finales",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Code: Parsear Vision": {
+      "main": [
+        [
+          {
+            "node": "Merge: Img o PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Extraer Texto PDF": {
+      "main": [
+        [
+          {
+            "node": "OpenAI: Analizar PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI: Analizar PDF": {
+      "main": [
+        [
+          {
+            "node": "Code: Parsear PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Parsear PDF": {
+      "main": [
+        [
+          {
+            "node": "Merge: Img o PDF",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Gmail: Notificar Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parsear y Normalizar Specs": {
+      "main": [
+        [
+          {
+            "node": "Code: Preparar Solicitud",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Preparar Solicitud": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets: Append Solicitudes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets: Append Solicitudes": {
+      "main": [
+        [
+          {
+            "node": "Gmail: Notificar Gerente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

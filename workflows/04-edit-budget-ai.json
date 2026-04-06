@@ -1,0 +1,310 @@
+{
+  "name": "[MECA] Edit Budget AI",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "meca/edit-budget",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "6f2456e0-7e02-41e3-8f6d-27a5363e273d",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -200,
+        300
+      ],
+      "webhookId": "63bb5838-22b1-45ee-8bb5-0fcb70316695"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst token = $input.item.json.headers?.['x-app-token'] || '';\nif (!$env.MECA_APP_TOKEN || token !== $env.MECA_APP_TOKEN) throw new Error('Unauthorized');\nconst body = $input.item.json.body || {};\nif (!body.presupuesto_id) throw new Error('presupuesto_id obligatorio');\nif (!body.instruccion) throw new Error('instruccion obligatoria');\nreturn { presupuesto_id: body.presupuesto_id, instruccion: body.instruccion };\n"
+      },
+      "id": "dda8d775-7252-42c8-b099-46b42e20baae",
+      "name": "Auth: Validar Token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "dataLocationOnSheet": {
+          "values": {}
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Presupuestos_V2",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "c8a55001-e330-4b9b-a30a-45cb26dc72c4",
+      "name": "Sheets: Get Presupuesto",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        460,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "dataLocationOnSheet": {
+          "values": {}
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Materiales",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "8d3b1f09-4d9f-4688-a287-e8aa5588ec16",
+      "name": "Sheets: Get Materiales",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        460,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "dataLocationOnSheet": {
+          "values": {}
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Maquinas",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "06017844-9804-4dea-9ea9-8e15ef5fb2af",
+      "name": "Sheets: Get Maquinas",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        460,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst ctx = $('Auth: Validar Token').item.json;\nconst allP = $('Sheets: Get Presupuesto').all().map(i => i.json);\nconst presupuesto = allP.find(p => p.presupuesto_id === ctx.presupuesto_id) || allP[0];\nif (!presupuesto) throw new Error('Presupuesto no encontrado: ' + ctx.presupuesto_id);\nreturn {\n  presupuesto_actual: presupuesto,\n  instruccion: ctx.instruccion,\n  materiales: JSON.stringify($('Sheets: Get Materiales').all().map(i => i.json)),\n  maquinas: JSON.stringify($('Sheets: Get Maquinas').all().map(i => i.json)),\n};\n"
+      },
+      "id": "b9e790c4-dac2-4d0c-803b-9be05a4be03a",
+      "name": "Code: Preparar Contexto Edit",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4o",
+          "mode": "list",
+          "cachedResultName": "GPT-4O"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "Eres el sistema de edición de presupuestos de Mecaviguez. Tienes un presupuesto existente y debes modificarlo según la instrucción del usuario.\nAplica los cambios solicitados recalculando todos los valores afectados. Mantén los cálculos transparentes y el mismo formato de salida.\nDevuelve SOLO JSON con la misma estructura: material_seleccionado, precio_material_EUR, detalle_material, maquina_seleccionada, tiempo_h, coste_maquinado_EUR, detalle_maquinado, margen_pct, subtotal_EUR, total_EUR, explicacion_calculo, observaciones, confianza, motivo_baja_confianza"
+            },
+            {
+              "content": "=PRESUPUESTO ACTUAL:\n{{ JSON.stringify($json.presupuesto_actual) }}\n\nINSTRUCCIÓN DE MODIFICACIÓN:\n{{ $json.instruccion }}\n\nMATERIALES DISPONIBLES:\n{{ $json.materiales }}\n\nMÁQUINAS DISPONIBLES:\n{{ $json.maquinas }}"
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "options": {}
+      },
+      "id": "ba6ca9a6-7276-4ec9-8424-5da6656e918b",
+      "name": "OpenAI: Modificar Presupuesto",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [
+        980,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst ai = $input.item.json.message?.content || $input.item.json;\nconst ctx = $('Auth: Validar Token').item.json;\nconst allP = $('Sheets: Get Presupuesto').all().map(i => i.json);\nconst orig = allP.find(p => p.presupuesto_id === ctx.presupuesto_id) || allP[0];\nconst precioMat = parseFloat(ai.precio_material_EUR || orig.precio_material_EUR) || 0;\nconst costeMaq  = parseFloat(ai.coste_maquinado_EUR || orig.coste_maquinado_EUR) || 0;\nconst margen    = parseFloat(ai.margen_pct || orig.margen_pct) || 30;\nconst subtotal  = precioMat + costeMaq;\nconst total     = Math.round(subtotal * (1 + margen / 100) * 100) / 100;\nreturn {\n  presupuesto_id:        ctx.presupuesto_id,\n  material_seleccionado: ai.material_seleccionado || orig.material_seleccionado,\n  precio_material_EUR:   precioMat,\n  maquina_seleccionada:  ai.maquina_seleccionada  || orig.maquina_seleccionada,\n  tiempo_h:              parseFloat(ai.tiempo_h || orig.tiempo_h) || 0,\n  coste_maquinado_EUR:   costeMaq,\n  margen_pct:            margen,\n  total_EUR:             total,\n  explicacion_calculo:   ai.explicacion_calculo   || orig.explicacion_calculo,\n  estado:                'borrador',\n};\n"
+      },
+      "id": "02fbbaad-b62a-49cf-a7b0-fadf0131fcd4",
+      "name": "Code: Recalcular Update",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Presupuestos_V2",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": [
+            "presupuesto_id"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "44070af5-f766-476c-a3d9-2df2fd5e96cb",
+      "name": "Sheets: Update Presupuesto",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "4b57b682-5494-48dd-8a51-08ad4578547d",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Auth: Validar Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auth: Validar Token": {
+      "main": [
+        [
+          {
+            "node": "Sheets: Get Presupuesto",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sheets: Get Materiales",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sheets: Get Maquinas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheets: Get Maquinas": {
+      "main": [
+        [
+          {
+            "node": "Code: Preparar Contexto Edit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Preparar Contexto Edit": {
+      "main": [
+        [
+          {
+            "node": "OpenAI: Modificar Presupuesto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI: Modificar Presupuesto": {
+      "main": [
+        [
+          {
+            "node": "Code: Recalcular Update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Recalcular Update": {
+      "main": [
+        [
+          {
+            "node": "Sheets: Update Presupuesto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheets: Update Presupuesto": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

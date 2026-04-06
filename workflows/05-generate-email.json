@@ -1,0 +1,315 @@
+{
+  "name": "[MECA] Generate Email",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "meca/generate-email",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "81f3203c-e923-4981-a5df-eb7421a31de6",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -200,
+        300
+      ],
+      "webhookId": "fe043d47-6425-467e-bd0f-4d93445f43d5"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst token = $input.item.json.headers?.['x-app-token'] || '';\nif (!$env.MECA_APP_TOKEN || token !== $env.MECA_APP_TOKEN) throw new Error('Unauthorized');\nconst body = $input.item.json.body || {};\nif (!body.presupuesto_id) throw new Error('presupuesto_id obligatorio');\nreturn { presupuesto_id: body.presupuesto_id };\n"
+      },
+      "id": "451fc022-ecab-4d8e-b7a8-e3850dcbd35f",
+      "name": "Auth: Validar Token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "dataLocationOnSheet": {
+          "values": {}
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Presupuestos_V2",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "a5171c31-08d8-4466-abb6-ba6ef1b37793",
+      "name": "Sheets: Get Presupuesto",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        460,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "dataLocationOnSheet": {
+          "values": {}
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Solicitudes",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "0fe2ce19-2f4a-4435-a33c-834ec00deae2",
+      "name": "Sheets: Get Solicitud",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        460,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "dataLocationOnSheet": {
+          "values": {}
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Config",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "3809aba4-2d57-4bd0-9c68-aabbb9ecfbe7",
+      "name": "Sheets: Get Config",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        460,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst ctx = $('Auth: Validar Token').item.json;\nconst allP = $('Sheets: Get Presupuesto').all().map(i => i.json);\nconst pres = allP.find(p => p.presupuesto_id === ctx.presupuesto_id) || allP[0];\nif (!pres) throw new Error('Presupuesto no encontrado');\nconst allS = $('Sheets: Get Solicitud').all().map(i => i.json);\nconst sol = allS.find(s => s.solicitud_id === pres.solicitud_id) || {};\nconst cfgItems = $('Sheets: Get Config').all().map(i => i.json);\nconst config = {};\ncfgItems.forEach(c => { config[c.clave] = c.valor; });\nreturn {\n  presupuesto_id: ctx.presupuesto_id,\n  presupuesto: pres,\n  nombre_cliente: sol.nombre_cliente || 'Cliente',\n  email_cliente: sol.email_cliente || '',\n  asunto_original: sol.asunto || '',\n  empresa_nombre: config.empresa_nombre || 'Mecaviguez',\n  empresa_email: config.empresa_email || '',\n  empresa_telefono: config.empresa_telefono || '',\n  empresa_direccion: config.empresa_direccion || 'Vigo, España',\n  dias_validez: config.dias_validez || '30',\n};\n"
+      },
+      "id": "3cb6c2e9-46fc-42f2-9323-5dfcda603ea8",
+      "name": "Code: Preparar Contexto Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4o",
+          "mode": "list",
+          "cachedResultName": "GPT-4O"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "Eres el redactor de emails comerciales de Mecaviguez, empresa de mecanizado de precisión en Vigo (España).\nRedacta un email profesional en español para enviar un presupuesto al cliente.\nTono: profesional, cercano, sin excesivos tecnicismos.\nIncluye: saludo personalizado con nombre, referencia breve a su solicitud, precio total destacado, validez del presupuesto, datos de contacto de la empresa, firma.\nNo incluyas el desglose técnico interno (material, horas, etc.) a no ser que sea relevante para el cliente.\nDevuelve SOLO JSON: { \"asunto\": \"...\", \"cuerpo_html\": \"<p>...</p>\" }"
+            },
+            {
+              "content": "=DATOS DEL PRESUPUESTO:\n- Total: {{ $json.presupuesto.total_EUR }}€\n- Material: {{ $json.presupuesto.material_seleccionado }}\n- Tiempo estimado de fabricación: {{ $json.presupuesto.tiempo_h }} horas\n- Observaciones: {{ $json.presupuesto._observaciones || $json.presupuesto.explicacion_calculo?.substring(0,200) }}\n\nDATOS DEL CLIENTE:\n- Nombre: {{ $json.nombre_cliente }}\n- Asunto de su email: {{ $json.asunto_original }}\n\nDATOS DE EMPRESA:\n- Nombre: {{ $json.empresa_nombre }}\n- Email: {{ $json.empresa_email }}\n- Teléfono: {{ $json.empresa_telefono }}\n- Dirección: {{ $json.empresa_direccion }}\n- Validez presupuesto: {{ $json.dias_validez }} días"
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "options": {}
+      },
+      "id": "1666e7a8-eefa-4277-b66c-1814cc233bd6",
+      "name": "OpenAI: Redactar Email",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [
+        980,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst ai = $input.item.json.message?.content || $input.item.json;\nconst ctx = $('Auth: Validar Token').item.json;\nconst allS = $('Sheets: Get Solicitud').all().map(i => i.json);\nconst allP = $('Sheets: Get Presupuesto').all().map(i => i.json);\nconst pres = allP.find(p => p.presupuesto_id === ctx.presupuesto_id) || allP[0];\nconst sol = allS.find(s => s.solicitud_id === pres?.solicitud_id) || {};\nreturn {\n  presupuesto_id: ctx.presupuesto_id,\n  email_draft: JSON.stringify({ asunto: ai.asunto, cuerpo_html: ai.cuerpo_html }),\n  estado: 'revisado',\n  _email_asunto: ai.asunto,\n  _email_cuerpo: ai.cuerpo_html,\n  _email_cliente: sol.email_cliente || '',\n};\n"
+      },
+      "id": "320df8d3-710c-4441-87e3-bf8fe128c13b",
+      "name": "Code: Guardar Email Draft",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Presupuestos_V2",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "presupuesto_id": "={{ $json.presupuesto_id }}",
+            "email_draft": "={{ $json.email_draft }}",
+            "estado": "revisado"
+          },
+          "matchingColumns": [
+            "presupuesto_id"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "55a1333a-4ace-4e31-8dd6-9277ee32c3b7",
+      "name": "Sheets: Save Email Draft",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "3f7bae74-2ac7-4f63-8f60-3bc0cdbea950",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Auth: Validar Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auth: Validar Token": {
+      "main": [
+        [
+          {
+            "node": "Sheets: Get Presupuesto",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sheets: Get Solicitud",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sheets: Get Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheets: Get Config": {
+      "main": [
+        [
+          {
+            "node": "Code: Preparar Contexto Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Preparar Contexto Email": {
+      "main": [
+        [
+          {
+            "node": "OpenAI: Redactar Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI: Redactar Email": {
+      "main": [
+        [
+          {
+            "node": "Code: Guardar Email Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Guardar Email Draft": {
+      "main": [
+        [
+          {
+            "node": "Sheets: Save Email Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheets: Save Email Draft": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

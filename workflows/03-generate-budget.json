@@ -1,0 +1,380 @@
+{
+  "name": "[MECA] Generate Budget",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "meca/generate-budget",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "f8242260-822e-485b-8145-3b475b566790",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -200,
+        300
+      ],
+      "webhookId": "90da4ed3-a15d-4163-b4df-b31e0025b9c3"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst token = $input.item.json.headers?.['x-app-token'] || '';\nif (!$env.MECA_APP_TOKEN || token !== $env.MECA_APP_TOKEN) throw new Error('Unauthorized');\nconst body = $input.item.json.body || {};\nif (!body.solicitud_id) throw new Error('solicitud_id es obligatorio');\nreturn { solicitud_id: body.solicitud_id };\n"
+      },
+      "id": "abad29d2-70c9-40d7-aedc-8f24a0cbb257",
+      "name": "Auth: Validar Token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "dataLocationOnSheet": {
+          "values": {}
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Solicitudes",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "9e35292b-9397-4120-83e1-4668a01c6b2c",
+      "name": "Sheets: Get Solicitud",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        460,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "dataLocationOnSheet": {
+          "values": {}
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Materiales",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "6845aeb2-9c82-4b37-9d0e-acaf338c8e96",
+      "name": "Sheets: Get Materiales",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        460,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "dataLocationOnSheet": {
+          "values": {}
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Maquinas",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "c7f9a522-f7b0-4f64-8539-bd190392f1ef",
+      "name": "Sheets: Get Maquinas",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        460,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "dataLocationOnSheet": {
+          "values": {}
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Config",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "95c25714-24f7-4a37-9bab-148b9901e0ee",
+      "name": "Sheets: Get Config",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        460,
+        580
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst solicitudId = $('Auth: Validar Token').item.json.solicitud_id;\nconst allSol = $('Sheets: Get Solicitud').all().map(i => i.json);\nconst solicitud = allSol.find(s => s.solicitud_id === solicitudId);\nif (!solicitud) throw new Error('Solicitud no encontrada: ' + solicitudId);\nconst specs = JSON.parse(solicitud.specs_json || '{}');\nconst materiales = $('Sheets: Get Materiales').all().map(i => i.json);\nconst maquinas = $('Sheets: Get Maquinas').all().map(i => i.json);\nconst cfgItems = $('Sheets: Get Config').all().map(i => i.json);\nconst config = {};\ncfgItems.forEach(c => { config[c.clave] = c.valor; });\nreturn {\n  solicitudId,\n  specs: JSON.stringify(specs),\n  materiales: JSON.stringify(materiales),\n  maquinas: JSON.stringify(maquinas),\n  margenDefault: parseFloat(config.margen_default || '30'),\n  emailCliente: solicitud.email_cliente,\n  nombreCliente: solicitud.nombre_cliente,\n  asunto: solicitud.asunto,\n};\n"
+      },
+      "id": "340aa1ae-c27f-4c95-9e97-db2472401152",
+      "name": "Code: Preparar Contexto",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4o",
+          "mode": "list",
+          "cachedResultName": "GPT-4O"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "Eres el sistema de cálculo de presupuestos de Mecaviguez, empresa de mecanizado de precisión en Vigo, España.\n\nTu tarea: calcular un presupuesto detallado basándote en las especificaciones, materiales disponibles y máquinas disponibles.\n\nREGLAS DE CÁLCULO (obligatorio seguirlas):\n1. Selecciona el material más adecuado de la lista (tipo + diámetro más próximo superior)\n2. Calcula el volumen de la pieza según sus dimensiones\n   - Densidades: acero≈7.85 g/cm³, aluminio≈2.7, latón≈8.5, inox≈8.0, bronce≈8.9, POM≈1.4\n   - Peso pieza (kg) = volumen_cm3 * densidad / 1000\n3. Calcula cuántas barras necesitas: metros_barra=3m estándar, longitud_pieza en mm\n   - barras_necesarias = ceil((cantidad_piezas * longitud_mm) / 3000)\n4. Coste material = barras_necesarias * precio_barra_EUR\n5. Selecciona la máquina más adecuada según la operación (torno para cilíndrico, fresa para perfiles, etc.)\n6. Estima tiempo de mecanizado por pieza de forma conservadora:\n   - Torneado simple: 15-45 min/pieza según complejidad\n   - Fresado: 30-90 min/pieza\n   - Operaciones combinadas: suma los tiempos\n7. Coste mecanizado = (tiempo_total_horas) * tarifa_hora_EUR\n8. Subtotal = coste_material + coste_maquinado\n9. Total = subtotal * (1 + margen/100)\n\nDevuelve SOLO JSON con esta estructura exacta:\n{\n  \"material_seleccionado\": \"Acero F114 Ø30mm\",\n  \"precio_material_EUR\": 84.00,\n  \"detalle_material\": \"3 barras x 28.00€/barra = 84.00€ (5 piezas x 580mm = 2900mm → 1 barra de 3000mm)\",\n  \"maquina_seleccionada\": \"Torno CNC (TORN-01)\",\n  \"tiempo_h\": 4.5,\n  \"coste_maquinado_EUR\": 202.50,\n  \"detalle_maquinado\": \"5 piezas x 54 min/pieza = 4.5h x 45€/h = 202.50€\",\n  \"margen_pct\": 30,\n  \"subtotal_EUR\": 286.50,\n  \"total_EUR\": 372.45,\n  \"explicacion_calculo\": \"Paso 1 - Material: Se selecciona Acero F114 Ø30mm porque...\\nPaso 2 - Dimensiones: Pieza cilíndrica Ø28mm x 580mm...\\nPaso 3 - Barras: 5 piezas x 580mm = 2900mm → 1 barra...\\nPaso 4 - Máquina: Torno CNC por ser pieza cilíndrica...\\nPaso 5 - Tiempo: 54 min/pieza para esta complejidad...\\nPaso 6 - Total: 84€ + 202.5€ = 286.5€ + 30% = 372.45€\",\n  \"observaciones\": \"Se recomienda confirmar tolerancias antes de iniciar producción\",\n  \"confianza\": \"alta\",\n  \"motivo_baja_confianza\": \"\"\n}"
+            },
+            {
+              "content": "=ESPECIFICACIONES SOLICITADAS:\n{{ $json.specs }}\n\nMATERIALES DISPONIBLES:\n{{ $json.materiales }}\n\nMÁQUINAS DISPONIBLES:\n{{ $json.maquinas }}\n\nMARGEN DE BENEFICIO: {{ $json.margenDefault }}%"
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "options": {}
+      },
+      "id": "387e4292-b6b4-4e2d-943c-844e8f4cee04",
+      "name": "OpenAI: Calcular Presupuesto",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [
+        980,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst ai = $input.item.json.message?.content || $input.item.json;\nconst ctx = $('Code: Preparar Contexto').item.json;\n// Recalcular totales independientemente para garantizar exactitud\nconst precioMat = parseFloat(ai.precio_material_EUR) || 0;\nconst costeMaq  = parseFloat(ai.coste_maquinado_EUR) || 0;\nconst margen    = parseFloat(ai.margen_pct) || ctx.margenDefault || 30;\nconst subtotal  = precioMat + costeMaq;\nconst total     = Math.round(subtotal * (1 + margen / 100) * 100) / 100;\nconst presupuestoId = ctx.solicitudId + '_v1';\nreturn {\n  presupuesto_id:        presupuestoId,\n  solicitud_id:          ctx.solicitudId,\n  fecha_generacion:      new Date().toISOString(),\n  specs_usadas:          ctx.specs,\n  material_seleccionado: ai.material_seleccionado || '',\n  precio_material_EUR:   precioMat,\n  maquina_seleccionada:  ai.maquina_seleccionada || '',\n  tiempo_h:              parseFloat(ai.tiempo_h) || 0,\n  coste_maquinado_EUR:   costeMaq,\n  margen_pct:            margen,\n  total_EUR:             total,\n  explicacion_calculo:   ai.explicacion_calculo || '',\n  email_draft:           '',\n  estado:                'borrador',\n  fecha_envio:           '',\n  _detalle_material:     ai.detalle_material || '',\n  _detalle_maquinado:    ai.detalle_maquinado || '',\n  _subtotal_EUR:         Math.round(subtotal * 100) / 100,\n  _observaciones:        ai.observaciones || '',\n  _confianza:            ai.confianza || 'media',\n  _motivo_baja:          ai.motivo_baja_confianza || '',\n  _email_cliente:        ctx.emailCliente,\n  _nombre_cliente:       ctx.nombreCliente,\n};\n"
+      },
+      "id": "0a11b8b9-cc38-46c7-868d-d0c873db9163",
+      "name": "Code: Validar Aritmética",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Presupuestos_V2",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "efd7b0c8-5366-4489-bfc1-4f335c5fc10b",
+      "name": "Sheets: Append Presupuesto",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1500,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Solicitudes",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "solicitud_id": "={{ $json.solicitud_id }}",
+            "estado": "en_revision"
+          },
+          "matchingColumns": [
+            "solicitud_id"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "2068bd6a-2755-47e9-a05b-58d05c4baf0f",
+      "name": "Sheets: Update Solicitud",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1500,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "d0d7ff7e-4042-4659-841c-156a76af3a82",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Auth: Validar Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auth: Validar Token": {
+      "main": [
+        [
+          {
+            "node": "Sheets: Get Solicitud",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sheets: Get Materiales",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sheets: Get Maquinas",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sheets: Get Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheets: Get Config": {
+      "main": [
+        [
+          {
+            "node": "Code: Preparar Contexto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Preparar Contexto": {
+      "main": [
+        [
+          {
+            "node": "OpenAI: Calcular Presupuesto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI: Calcular Presupuesto": {
+      "main": [
+        [
+          {
+            "node": "Code: Validar Aritmética",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Validar Aritmética": {
+      "main": [
+        [
+          {
+            "node": "Sheets: Append Presupuesto",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheets: Append Presupuesto": {
+      "main": [
+        [
+          {
+            "node": "Sheets: Update Solicitud",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

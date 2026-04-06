@@ -1,0 +1,428 @@
+{
+  "name": "[MECA] Manage Config",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "meca/config",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "14be5a79-07b3-437a-ad9f-11b33aa4d3b3",
+      "name": "Webhook GET Config",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -200,
+        300
+      ],
+      "webhookId": "ff3a6874-66cd-4b27-897a-26a6d6c0aac6"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "meca/config",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "4a53b77d-f961-4e55-bd0c-1cf54dffb9f3",
+      "name": "Webhook POST Config",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -200,
+        300
+      ],
+      "webhookId": "9b28d823-f949-47fb-bafd-717e1655f2ad"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst token = $input.item.json.headers?.['x-app-token'] || '';\nif (!$env.MECA_APP_TOKEN || token !== $env.MECA_APP_TOKEN) throw new Error('Unauthorized');\nreturn {};\n"
+      },
+      "id": "ab3645f8-ecf8-4866-90b9-bd31bfe92cb0",
+      "name": "Auth GET",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst token = $input.item.json.headers?.['x-app-token'] || '';\nif (!$env.MECA_APP_TOKEN || token !== $env.MECA_APP_TOKEN) throw new Error('Unauthorized');\nreturn $input.item.json.body || {};\n"
+      },
+      "id": "692d2d69-440c-4c4f-9a05-dcee6bcf5274",
+      "name": "Auth POST",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "dataLocationOnSheet": {
+          "values": {}
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Materiales",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "4ad47f66-f938-4516-9ea0-1494518e26ba",
+      "name": "Sheets: Get Materiales",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        460,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "dataLocationOnSheet": {
+          "values": {}
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Maquinas",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "b1041447-72d4-4d13-aaaa-13b976b8f541",
+      "name": "Sheets: Get Maquinas",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        460,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "dataLocationOnSheet": {
+          "values": {}
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Config",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "af7d9f27-7a4b-4c96-9735-f55be3400351",
+      "name": "Sheets: Get Config",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        460,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst materiales = $('Sheets: Get Materiales').all().map(i => i.json);\nconst maquinas = $('Sheets: Get Maquinas').all().map(i => i.json);\nconst cfgItems = $('Sheets: Get Config').all().map(i => i.json);\nconst config = {};\ncfgItems.forEach(c => { config[c.clave] = c.valor; });\nreturn { materiales, maquinas, config };\n"
+      },
+      "id": "be44ce7a-0fa5-4d54-8e25-dcdcaac089c5",
+      "name": "Code: Build Config Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "479d0d66-10c2-4bdf-a202-b04d306b199e",
+      "name": "Respond GET",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        980,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// Detectar tipo de update: { tipo: 'config', clave, valor } | { tipo: 'material', ...data } | { tipo: 'maquina', ...data }\nconst body = $input.item.json;\nreturn body;\n"
+      },
+      "id": "73dfa4e4-e428-47a8-9a96-7b4ef0a5c3ae",
+      "name": "Code: Parse Config Update",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst body = $input.item.json;\nif (body.tipo === 'config') {\n  return { clave: body.clave, valor: String(body.valor), descripcion: body.descripcion || '' };\n}\nif (body.tipo === 'material') {\n  return body.data || body;\n}\nif (body.tipo === 'maquina') {\n  return body.data || body;\n}\nreturn body;\n"
+      },
+      "id": "864739b8-aa02-46a0-89b0-b969f9517741",
+      "name": "Code: Preparar Upsert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Config",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": [
+            "clave"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "5c27414b-fd33-4e54-abb9-c7ac42e7ed9d",
+      "name": "Sheets: Upsert Config",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        980,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Materiales",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "b3eeb1c4-7a30-4970-b131-bb2f0dce6685",
+      "name": "Sheets: Append Material",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        980,
+        680
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Maquinas",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "11351261-090c-448f-96f9-04eef8e00de0",
+      "name": "Sheets: Append Maquina",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        980,
+        820
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "6e8a532c-5874-4b5a-a1b6-bac09bca6193",
+      "name": "Respond POST",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1240,
+        620
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook GET Config": {
+      "main": [
+        [
+          {
+            "node": "Auth GET",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook POST Config": {
+      "main": [
+        [
+          {
+            "node": "Auth POST",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auth GET": {
+      "main": [
+        [
+          {
+            "node": "Sheets: Get Materiales",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sheets: Get Maquinas",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sheets: Get Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheets: Get Config": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Config Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Config Response": {
+      "main": [
+        [
+          {
+            "node": "Respond GET",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auth POST": {
+      "main": [
+        [
+          {
+            "node": "Code: Parse Config Update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Parse Config Update": {
+      "main": [
+        [
+          {
+            "node": "Code: Preparar Upsert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Preparar Upsert": {
+      "main": [
+        [
+          {
+            "node": "Sheets: Upsert Config",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sheets: Append Material",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sheets: Append Maquina",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheets: Upsert Config": {
+      "main": [
+        [
+          {
+            "node": "Respond POST",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

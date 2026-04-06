@@ -1,0 +1,287 @@
+{
+  "name": "[MECA] Send Quote",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "meca/send-quote",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "a6c0665b-c8da-422e-ab5d-e61cf1c588b5",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -200,
+        300
+      ],
+      "webhookId": "3ec9dbdb-a947-44d3-8183-b2bea6d7da66"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst token = $input.item.json.headers?.['x-app-token'] || '';\nif (!$env.MECA_APP_TOKEN || token !== $env.MECA_APP_TOKEN) throw new Error('Unauthorized');\nconst body = $input.item.json.body || {};\nif (!body.presupuesto_id) throw new Error('presupuesto_id obligatorio');\nreturn {\n  presupuesto_id: body.presupuesto_id,\n  email_asunto_override: body.email_asunto || '',\n  email_cuerpo_override: body.email_cuerpo || '',\n};\n"
+      },
+      "id": "029e1161-84e7-47ea-9502-95a504c360d5",
+      "name": "Auth: Validar Token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "dataLocationOnSheet": {
+          "values": {}
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Presupuestos_V2",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "25e1e199-ed97-4f8b-a24e-c135e1851315",
+      "name": "Sheets: Get Presupuesto",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        460,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "dataLocationOnSheet": {
+          "values": {}
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Solicitudes",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "ba49fbed-9143-45c9-8cae-5fbca876edbd",
+      "name": "Sheets: Get Solicitud",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        460,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst ctx = $('Auth: Validar Token').item.json;\nconst allP = $('Sheets: Get Presupuesto').all().map(i => i.json);\nconst pres = allP.find(p => p.presupuesto_id === ctx.presupuesto_id) || allP[0];\nconst allS = $('Sheets: Get Solicitud').all().map(i => i.json);\nconst sol = allS.find(s => s.solicitud_id === pres?.solicitud_id) || {};\nlet emailData = {};\ntry { emailData = JSON.parse(pres?.email_draft || '{}'); } catch(e) {}\nreturn {\n  email_to:      sol.email_cliente || '',\n  email_asunto:  ctx.email_asunto_override || emailData.asunto || 'Presupuesto Mecaviguez',\n  email_cuerpo:  ctx.email_cuerpo_override  || emailData.cuerpo_html || '',\n  presupuesto_id: ctx.presupuesto_id,\n  solicitud_id:   pres?.solicitud_id || '',\n  fecha_envio:    new Date().toISOString(),\n};\n"
+      },
+      "id": "ad98adbd-e3c9-4c32-8f3b-3da7e1b08e24",
+      "name": "Code: Preparar Envío",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email_to }}",
+        "subject": "={{ $json.email_asunto }}",
+        "message": "={{ $json.email_cuerpo }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "3b326457-b0bf-4b07-93f3-cde84360cd27",
+      "name": "Gmail: Enviar al Cliente",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        980,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Presupuestos_V2",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "presupuesto_id": "={{ $json.presupuesto_id }}",
+            "estado": "enviado",
+            "fecha_envio": "={{ $json.fecha_envio }}"
+          },
+          "matchingColumns": [
+            "presupuesto_id"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "0d12eedf-7deb-481a-b11f-fb99a988fae1",
+      "name": "Sheets: Update Presupuesto Enviado",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1240,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Solicitudes",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "solicitud_id": "={{ $json.solicitud_id }}",
+            "estado": "enviado"
+          },
+          "matchingColumns": [
+            "solicitud_id"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "92f072c4-23f2-4db0-b21d-77bfbfc9d9dc",
+      "name": "Sheets: Update Solicitud Enviada",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1240,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "f49c56e1-57c6-463e-8867-1c1ffc2d2dfb",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1500,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Auth: Validar Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auth: Validar Token": {
+      "main": [
+        [
+          {
+            "node": "Sheets: Get Presupuesto",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sheets: Get Solicitud",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheets: Get Solicitud": {
+      "main": [
+        [
+          {
+            "node": "Code: Preparar Envío",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Preparar Envío": {
+      "main": [
+        [
+          {
+            "node": "Gmail: Enviar al Cliente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail: Enviar al Cliente": {
+      "main": [
+        [
+          {
+            "node": "Sheets: Update Presupuesto Enviado",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sheets: Update Solicitud Enviada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheets: Update Presupuesto Enviado": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

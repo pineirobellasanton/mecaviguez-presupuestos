@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="es" x-data="mecaApp()" x-init="init()">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mecaviguez — Gestión de Presupuestos</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <style>
+    [x-cloak] { display: none !important; }
+    .fade-in { animation: fadeIn .25s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    .spin { animation: spin 1s linear infinite; }
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .prose-email h1, .prose-email h2 { font-size: 1.1em; font-weight: 700; margin: .5em 0; }
+    .prose-email p { margin: .5em 0; }
+    .prose-email ul { list-style: disc; padding-left: 1.5em; }
+    .badge-pendiente { @apply bg-amber-100 text-amber-800; }
+    .badge-en_revision { @apply bg-blue-100 text-blue-800; }
+    .badge-aprobado { @apply bg-green-100 text-green-800; }
+    .badge-enviado { @apply bg-emerald-100 text-emerald-800; }
+    .badge-rechazado { @apply bg-red-100 text-red-800; }
+  </style>
+</head>
+<body class="bg-gray-50 text-gray-900 min-h-screen">
+
+<!-- ── CONFIGURACIÓN necesaria ─────────────────────────────────────────────── -->
+<div x-show="!isConfigured() && view !== 'settings'" x-cloak
+     class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center">
+  <div class="bg-white rounded-2xl shadow-2xl p-8 max-w-md w-full mx-4">
+    <div class="text-center mb-6">
+      <div class="text-4xl mb-3">⚙️</div>
+      <h2 class="text-xl font-bold">Configuración inicial requerida</h2>
+      <p class="text-gray-500 mt-2 text-sm">Introduce la URL de n8n y el token de acceso para empezar.</p>
+    </div>
+    <div class="space-y-4">
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">URL base de n8n</label>
+        <input x-model="setupN8nBase" type="url" placeholder="https://n8n-...easypanel.host/webhook"
+               class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+        <p class="text-xs text-gray-400 mt-1">Sin barra final. Ej: https://n8n-xxx.easypanel.host/webhook</p>
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">APP_TOKEN</label>
+        <input x-model="setupToken" type="password" placeholder="Token secreto configurado en n8n"
+               class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+      </div>
+      <button @click="saveSetup()"
+              class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-lg transition">
+        Guardar y continuar
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ── LAYOUT PRINCIPAL ────────────────────────────────────────────────────── -->
+<div class="flex h-screen overflow-hidden" x-cloak>
+
+  <!-- Sidebar -->
+  <aside class="w-60 bg-white border-r flex flex-col flex-shrink-0">
+    <div class="p-5 border-b">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 bg-blue-600 rounded-lg flex items-center justify-center text-white font-bold text-lg">M</div>
+        <div>
+          <div class="font-bold text-sm leading-tight">Mecaviguez</div>
+          <div class="text-xs text-gray-400">Presupuestos</div>
+        </div>
+      </div>
+    </div>
+
+    <nav class="flex-1 p-3 space-y-1">
+      <button @click="goTo('dashboard')"
+              :class="view === 'dashboard' ? 'bg-blue-50 text-blue-700 font-semibold' : 'text-gray-600 hover:bg-gray-50'"
+              class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
+        Dashboard
+        <span x-show="counts.pendiente > 0"
+              x-text="counts.pendiente"
+              class="ml-auto bg-amber-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center font-bold"></span>
+      </button>
+      <button @click="goTo('settings')"
+              :class="view === 'settings' ? 'bg-blue-50 text-blue-700 font-semibold' : 'text-gray-600 hover:bg-gray-50'"
+              class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+        Configuración
+      </button>
+    </nav>
+
+    <!-- Status indicator -->
+    <div class="p-3 border-t">
+      <div class="flex items-center gap-2 text-xs text-gray-400">
+        <div :class="pollingActive ? 'bg-green-400' : 'bg-gray-300'" class="w-2 h-2 rounded-full"></div>
+        <span x-text="pollingActive ? 'Sincronizado' : 'Sin conexión'"></span>
+        <button @click="loadSolicitudes()" title="Actualizar" class="ml-auto hover:text-gray-600">
+          <svg :class="loading ? 'spin' : ''" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main content -->
+  <main class="flex-1 overflow-y-auto">
+
+    <!-- ══════════════════════════════════════════════════════════════════════
+         VIEW: DASHBOARD
+    ══════════════════════════════════════════════════════════════════════ -->
+    <div x-show="view === 'dashboard'" class="p-6 fade-in">
+
+      <!-- Header + stats -->
+      <div class="flex items-center justify-between mb-6">
+        <div>
+          <h1 class="text-2xl font-bold">Solicitudes de presupuesto</h1>
+          <p class="text-gray-500 text-sm mt-0.5">Emails recibidos con solicitudes de clientes</p>
+        </div>
+        <div class="flex gap-3">
+          <template x-for="f in ['todas','pendiente','en_revision','enviado']" :key="f">
+            <button @click="filtroEstado = f; loadSolicitudes()"
+                    :class="filtroEstado === f ? 'bg-blue-600 text-white' : 'bg-white text-gray-600 border hover:bg-gray-50'"
+                    class="px-4 py-2 rounded-lg text-sm font-medium capitalize transition"
+                    x-text="f === 'todas' ? 'Todas' : f.replace('_',' ')"></button>
+          </template>
+        </div>
+      </div>
+
+      <!-- Stats row -->
+      <div class="grid grid-cols-4 gap-4 mb-6">
+        <template x-for="stat in [
+          {label:'Pendientes', key:'pendiente', color:'amber'},
+          {label:'En revisión', key:'en_revision', color:'blue'},
+          {label:'Enviadas', key:'enviado', color:'green'},
+          {label:'Total', key:'total', color:'gray'}
+        ]" :key="stat.key">
+          <div class="bg-white rounded-xl border p-4">
+            <div class="text-2xl font-bold" x-text="stat.key === 'total' ? solicitudes.length : (counts[stat.key] || 0)"></div>
+            <div class="text-sm text-gray-500 mt-1" x-text="stat.label"></div>
+          </div>
+        </template>
+      </div>
+
+      <!-- Loading -->
+      <div x-show="loading" class="flex justify-center py-16">
+        <div class="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full spin"></div>
+      </div>
+
+      <!-- Empty state -->
+      <div x-show="!loading && solicitudes.length === 0" class="text-center py-20 text-gray-400">
+        <div class="text-5xl mb-4">📭</div>
+        <p class="font-medium">No hay solicitudes</p>
+        <p class="text-sm mt-1">Los emails procesados por n8n aparecerán aquí automáticamente</p>
+      </div>
+
+      <!-- Error state -->
+      <div x-show="errorMsg" class="mb-4 bg-red-50 border border-red-200 rounded-xl p-4 flex items-start gap-3">
+        <svg class="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+        <div>
+          <p class="font-medium text-red-800 text-sm" x-text="errorMsg"></p>
+          <p class="text-xs text-red-600 mt-1">Verifica la URL y token en Configuración</p>
+        </div>
+      </div>
+
+      <!-- Cards grid -->
+      <div x-show="!loading" class="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+        <template x-for="sol in solicitudes" :key="sol.solicitud_id">
+          <div @click="openSolicitud(sol)"
+               class="bg-white rounded-xl border hover:border-blue-400 hover:shadow-md cursor-pointer transition p-5 group">
+            <!-- Estado badge -->
+            <div class="flex items-center justify-between mb-3">
+              <span :class="'badge-' + sol.estado"
+                    class="px-2 py-0.5 rounded-full text-xs font-semibold capitalize"
+                    x-text="sol.estado.replace('_',' ')"></span>
+              <span class="text-xs text-gray-400" x-text="formatDate(sol.fecha_recibida)"></span>
+            </div>
+            <!-- Asunto -->
+            <h3 class="font-semibold text-sm leading-tight mb-1 group-hover:text-blue-700 line-clamp-2"
+                x-text="sol.asunto || '(sin asunto)'"></h3>
+            <!-- Cliente -->
+            <p class="text-xs text-gray-500 mb-3" x-text="sol.nombre_cliente || sol.email_cliente"></p>
+            <!-- Specs preview -->
+            <div x-show="sol.specs_json" class="bg-gray-50 rounded-lg p-2 text-xs text-gray-600 mb-3">
+              <template x-if="parseSpecs(sol.specs_json)">
+                <div>
+                  <span x-text="parseSpecs(sol.specs_json)?.material || '—'"></span>
+                  <span x-show="parseSpecs(sol.specs_json)?.dimensiones?.diametro_mm"> · Ø<span x-text="parseSpecs(sol.specs_json)?.dimensiones?.diametro_mm"></span>mm</span>
+                  <span x-show="parseSpecs(sol.specs_json)?.cantidad"> · <span x-text="parseSpecs(sol.specs_json)?.cantidad"></span> uds</span>
+                </div>
+              </template>
+            </div>
+            <!-- Footer -->
+            <div class="flex items-center justify-between">
+              <span x-show="sol.presupuesto?.total_EUR"
+                    class="font-bold text-green-700 text-sm"
+                    x-text="sol.presupuesto?.total_EUR ? '€' + Number(sol.presupuesto.total_EUR).toFixed(2) : ''"></span>
+              <span class="text-xs text-blue-600 font-medium group-hover:underline">Revisar →</span>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════════════════════════════════
+         VIEW: DETALLE SOLICITUD
+    ══════════════════════════════════════════════════════════════════════ -->
+    <div x-show="view === 'detail'" class="p-6 fade-in max-w-5xl mx-auto">
+      <div class="flex items-center gap-3 mb-6">
+        <button @click="goTo('dashboard')" class="text-gray-500 hover:text-gray-800 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" /></svg>
+        </button>
+        <div>
+          <h1 class="text-xl font-bold" x-text="currentSolicitud?.asunto || '(sin asunto)'"></h1>
+          <p class="text-sm text-gray-500" x-text="currentSolicitud?.email_cliente"></p>
+        </div>
+        <span :class="'badge-' + (currentSolicitud?.estado || '')"
+              class="ml-auto px-3 py-1 rounded-full text-sm font-semibold capitalize"
+              x-text="(currentSolicitud?.estado || '').replace('_',' ')"></span>
+      </div>
+
+      <div class="grid grid-cols-3 gap-6">
+        <!-- Email original -->
+        <div class="col-span-2 space-y-4">
+          <div class="bg-white rounded-xl border p-5">
+            <h3 class="font-semibold mb-3 text-sm text-gray-700 uppercase tracking-wide">Email original</h3>
+            <div class="text-xs text-gray-500 mb-3">
+              <span>De: <span class="font-medium text-gray-800" x-text="currentSolicitud?.email_cliente"></span></span>
+              <span class="mx-2">·</span>
+              <span x-text="formatDate(currentSolicitud?.fecha_recibida)"></span>
+            </div>
+            <div class="text-sm whitespace-pre-wrap text-gray-700 max-h-80 overflow-y-auto border rounded-lg p-3 bg-gray-50"
+                 x-text="currentSolicitud?.email_body || '(cuerpo no disponible)'"></div>
+          </div>
+
+          <!-- Notas internas -->
+          <div class="bg-white rounded-xl border p-5">
+            <h3 class="font-semibold mb-3 text-sm text-gray-700 uppercase tracking-wide">Notas internas</h3>
+            <textarea x-model="notasInternas" rows="3" placeholder="Añade notas sobre esta solicitud..."
+                      class="w-full border rounded-lg px-3 py-2 text-sm resize-none focus:ring-2 focus:ring-blue-500 outline-none"></textarea>
+          </div>
+        </div>
+
+        <!-- Panel derecho: specs + acciones -->
+        <div class="space-y-4">
+          <!-- Specs extraídas -->
+          <div class="bg-white rounded-xl border p-5">
+            <h3 class="font-semibold mb-3 text-sm text-gray-700 uppercase tracking-wide">Specs detectadas por IA</h3>
+            <template x-if="parseSpecs(currentSolicitud?.specs_json)">
+              <dl class="text-sm space-y-2">
+                <template x-for="[k,v] in Object.entries(parseSpecs(currentSolicitud?.specs_json) || {})" :key="k">
+                  <div x-show="v && typeof v !== 'object'" class="flex justify-between gap-2">
+                    <dt class="text-gray-500 capitalize" x-text="k.replace(/_/g,' ')"></dt>
+                    <dd class="font-medium text-right" x-text="v"></dd>
+                  </div>
+                  <div x-show="v && typeof v === 'object'" class="border-t pt-2 mt-2">
+                    <dt class="text-gray-400 text-xs capitalize mb-1" x-text="k.replace(/_/g,' ')"></dt>
+                    <template x-for="[sk,sv] in Object.entries(v || {})" :key="sk">
+                      <div x-show="sv" class="flex justify-between gap-2 pl-2">
+                        <span class="text-gray-500 text-xs capitalize" x-text="sk.replace(/_/g,' ')"></span>
+                        <span class="font-medium text-xs" x-text="sv"></span>
+                      </div>
+                    </template>
+                  </div>
+                </template>
+              </dl>
+            </template>
+            <p x-show="!parseSpecs(currentSolicitud?.specs_json)" class="text-gray-400 text-sm">Sin specs disponibles</p>
+          </div>
+
+          <!-- Acciones -->
+          <div class="bg-white rounded-xl border p-5 space-y-3">
+            <h3 class="font-semibold mb-1 text-sm text-gray-700 uppercase tracking-wide">Acciones</h3>
+            <button @click="generateBudget()"
+                    :disabled="loadingBudget || currentSolicitud?.estado === 'enviado'"
+                    class="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold py-2.5 rounded-lg text-sm transition flex items-center justify-center gap-2">
+              <svg x-show="loadingBudget" class="w-4 h-4 spin" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+              <span x-text="loadingBudget ? 'Calculando...' : currentSolicitud?.presupuesto ? 'Recalcular presupuesto' : 'Generar presupuesto'"></span>
+            </button>
+            <button x-show="currentSolicitud?.presupuesto"
+                    @click="goTo('budget')"
+                    class="w-full bg-white hover:bg-gray-50 border text-gray-700 font-semibold py-2.5 rounded-lg text-sm transition">
+              Ver presupuesto →
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════════════════════════════════
+         VIEW: PRESUPUESTO
+    ══════════════════════════════════════════════════════════════════════ -->
+    <div x-show="view === 'budget'" class="p-6 fade-in max-w-5xl mx-auto">
+      <div class="flex items-center gap-3 mb-6">
+        <button @click="goTo('detail')" class="text-gray-500 hover:text-gray-800 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" /></svg>
+        </button>
+        <h1 class="text-xl font-bold">Presupuesto</h1>
+        <span class="ml-auto text-2xl font-bold text-green-700"
+              x-text="currentPresupuesto?.total_EUR ? '€' + Number(currentPresupuesto.total_EUR).toFixed(2) : ''"></span>
+      </div>
+
+      <div class="grid grid-cols-3 gap-6">
+        <!-- Desglose principal -->
+        <div class="col-span-2 space-y-4">
+          <!-- Resumen de cálculo -->
+          <div class="bg-white rounded-xl border p-5">
+            <h3 class="font-semibold mb-4 text-sm text-gray-700 uppercase tracking-wide">Desglose del cálculo</h3>
+            <div class="space-y-3">
+              <div class="flex items-center justify-between py-2 border-b">
+                <div>
+                  <p class="font-medium text-sm" x-text="currentPresupuesto?.material_seleccionado"></p>
+                  <p class="text-xs text-gray-400" x-text="currentPresupuesto?._detalle_material || 'Material'"></p>
+                </div>
+                <span class="font-semibold text-sm" x-text="currentPresupuesto?.precio_material_EUR ? '€' + Number(currentPresupuesto.precio_material_EUR).toFixed(2) : ''"></span>
+              </div>
+              <div class="flex items-center justify-between py-2 border-b">
+                <div>
+                  <p class="font-medium text-sm" x-text="currentPresupuesto?.maquina_seleccionada"></p>
+                  <p class="text-xs text-gray-400" x-text="currentPresupuesto?._detalle_maquinado || (currentPresupuesto?.tiempo_h + 'h de mecanizado')"></p>
+                </div>
+                <span class="font-semibold text-sm" x-text="currentPresupuesto?.coste_maquinado_EUR ? '€' + Number(currentPresupuesto.coste_maquinado_EUR).toFixed(2) : ''"></span>
+              </div>
+              <div class="flex items-center justify-between py-2 border-b text-gray-500">
+                <span class="text-sm">Subtotal</span>
+                <span class="text-sm" x-text="currentPresupuesto?._subtotal_EUR ? '€' + Number(currentPresupuesto._subtotal_EUR).toFixed(2) : ''"></span>
+              </div>
+              <div class="flex items-center justify-between py-2 border-b text-gray-500">
+                <span class="text-sm">Margen (<span x-text="currentPresupuesto?.margen_pct"></span>%)</span>
+                <span class="text-sm" x-text="currentPresupuesto?._subtotal_EUR && currentPresupuesto?.margen_pct ? '€' + (Number(currentPresupuesto._subtotal_EUR) * Number(currentPresupuesto.margen_pct) / 100).toFixed(2) : ''"></span>
+              </div>
+              <div class="flex items-center justify-between py-2 font-bold text-lg">
+                <span>TOTAL</span>
+                <span class="text-green-700" x-text="currentPresupuesto?.total_EUR ? '€' + Number(currentPresupuesto.total_EUR).toFixed(2) : ''"></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Explicación paso a paso -->
+          <div class="bg-white rounded-xl border">
+            <button @click="showExplicacion = !showExplicacion"
+                    class="w-full flex items-center justify-between px-5 py-4 text-sm font-semibold text-gray-700">
+              <span>Explicación paso a paso</span>
+              <svg :class="showExplicacion ? 'rotate-180' : ''" class="w-4 h-4 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+            </button>
+            <div x-show="showExplicacion" class="px-5 pb-5 text-sm whitespace-pre-wrap text-gray-600 border-t pt-4"
+                 x-text="currentPresupuesto?.explicacion_calculo"></div>
+          </div>
+
+          <!-- Observaciones IA -->
+          <div x-show="currentPresupuesto?._observaciones || currentPresupuesto?._motivo_baja"
+               :class="currentPresupuesto?._confianza === 'baja' ? 'border-amber-300 bg-amber-50' : 'border-gray-200 bg-gray-50'"
+               class="rounded-xl border p-4 text-sm">
+            <div class="flex items-center gap-2 mb-2">
+              <span x-show="currentPresupuesto?._confianza === 'baja'" class="text-amber-600 font-semibold text-xs">⚠️ Confianza baja</span>
+              <span x-show="currentPresupuesto?._confianza === 'media'" class="text-blue-600 font-semibold text-xs">ℹ️ Confianza media</span>
+              <span x-show="currentPresupuesto?._confianza === 'alta'" class="text-green-600 font-semibold text-xs">✅ Confianza alta</span>
+            </div>
+            <p x-show="currentPresupuesto?._motivo_baja" class="text-gray-700 mb-1" x-text="currentPresupuesto?._motivo_baja"></p>
+            <p x-show="currentPresupuesto?._observaciones" class="text-gray-600" x-text="currentPresupuesto?._observaciones"></p>
+          </div>
+        </div>
+
+        <!-- Panel derecho: edición + acciones -->
+        <div class="space-y-4">
+          <!-- Editar con IA -->
+          <div class="bg-white rounded-xl border p-5">
+            <h3 class="font-semibold mb-3 text-sm text-gray-700 uppercase tracking-wide">Editar con IA</h3>
+            <textarea x-model="aiEditInstruction" rows="3" placeholder="Ej: sube el margen a 35%, usa aluminio 6061, ajusta el tiempo a 3 horas..."
+                      class="w-full border rounded-lg px-3 py-2 text-sm resize-none focus:ring-2 focus:ring-blue-500 outline-none mb-2"></textarea>
+            <button @click="editWithAI()"
+                    :disabled="loadingEdit || !aiEditInstruction.trim()"
+                    class="w-full bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white font-semibold py-2 rounded-lg text-sm transition flex items-center justify-center gap-2">
+              <svg x-show="loadingEdit" class="w-3.5 h-3.5 spin" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+              <span x-text="loadingEdit ? 'Aplicando...' : 'Aplicar cambio'"></span>
+            </button>
+          </div>
+
+          <!-- Edición manual rápida -->
+          <div class="bg-white rounded-xl border p-5">
+            <h3 class="font-semibold mb-3 text-sm text-gray-700 uppercase tracking-wide">Ajuste manual</h3>
+            <div class="space-y-2">
+              <div>
+                <label class="text-xs text-gray-500">Margen (%)</label>
+                <input x-model.number="currentPresupuesto._margen_edit" type="number" min="0" max="100" step="1"
+                       :placeholder="currentPresupuesto?.margen_pct"
+                       class="w-full border rounded px-2 py-1.5 text-sm mt-0.5" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Acciones -->
+          <div class="bg-white rounded-xl border p-5 space-y-3">
+            <button @click="generateEmail()"
+                    :disabled="loadingEmail || currentSolicitud?.estado === 'enviado'"
+                    class="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold py-2.5 rounded-lg text-sm transition flex items-center justify-center gap-2">
+              <svg x-show="loadingEmail" class="w-4 h-4 spin" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+              <span x-text="loadingEmail ? 'Generando email...' : 'Generar email de respuesta'"></span>
+            </button>
+            <button x-show="currentPresupuesto?.email_draft" @click="goTo('email')"
+                    class="w-full bg-white hover:bg-gray-50 border text-gray-700 font-semibold py-2.5 rounded-lg text-sm transition">
+              Ver / Enviar email →
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════════════════════════════════
+         VIEW: EMAIL
+    ══════════════════════════════════════════════════════════════════════ -->
+    <div x-show="view === 'email'" class="p-6 fade-in max-w-4xl mx-auto">
+      <div class="flex items-center gap-3 mb-6">
+        <button @click="goTo('budget')" class="text-gray-500 hover:text-gray-800 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" /></svg>
+        </button>
+        <h1 class="text-xl font-bold">Email al cliente</h1>
+        <div x-show="currentSolicitud?.estado === 'enviado'"
+             class="ml-auto bg-green-100 text-green-800 px-3 py-1 rounded-full text-sm font-semibold">✓ Enviado</div>
+      </div>
+
+      <div class="bg-white rounded-xl border p-6 space-y-4">
+        <!-- Asunto -->
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Asunto</label>
+          <input x-model="emailAsunto" type="text"
+                 class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+        </div>
+        <!-- Para -->
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Para</label>
+          <input :value="currentSolicitud?.email_cliente" readonly
+                 class="w-full border rounded-lg px-3 py-2 text-sm bg-gray-50" />
+        </div>
+        <!-- Preview HTML -->
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="block text-sm font-medium text-gray-700">Cuerpo del email</label>
+            <div class="flex gap-2 text-xs">
+              <button @click="emailViewMode = 'preview'"
+                      :class="emailViewMode === 'preview' ? 'text-blue-600 font-semibold' : 'text-gray-400 hover:text-gray-600'">Preview</button>
+              <button @click="emailViewMode = 'edit'"
+                      :class="emailViewMode === 'edit' ? 'text-blue-600 font-semibold' : 'text-gray-400 hover:text-gray-600'">HTML</button>
+            </div>
+          </div>
+          <!-- Preview mode -->
+          <div x-show="emailViewMode === 'preview'"
+               class="prose-email border rounded-lg p-4 min-h-48 text-sm text-gray-700 bg-white overflow-auto"
+               x-html="emailCuerpo"></div>
+          <!-- Edit mode -->
+          <textarea x-show="emailViewMode === 'edit'" x-model="emailCuerpo" rows="16"
+                    class="w-full border rounded-lg px-3 py-2 text-sm font-mono resize-y focus:ring-2 focus:ring-blue-500 outline-none"></textarea>
+        </div>
+
+        <!-- Botones -->
+        <div class="flex gap-3 pt-2 border-t" x-show="currentSolicitud?.estado !== 'enviado'">
+          <!-- Confirmación antes de enviar -->
+          <div x-show="!confirmSend" class="flex gap-3 w-full">
+            <button @click="confirmSend = true"
+                    class="flex-1 bg-green-600 hover:bg-green-700 text-white font-semibold py-3 rounded-xl transition">
+              Enviar al cliente
+            </button>
+          </div>
+          <div x-show="confirmSend" class="flex gap-3 w-full items-center">
+            <p class="text-sm text-gray-700 font-medium">¿Confirmas el envío a <strong x-text="currentSolicitud?.email_cliente"></strong>?</p>
+            <button @click="sendQuote()"
+                    :disabled="loadingSend"
+                    class="ml-auto bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-semibold px-6 py-2.5 rounded-lg transition flex items-center gap-2">
+              <svg x-show="loadingSend" class="w-4 h-4 spin" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+              <span x-text="loadingSend ? 'Enviando...' : 'Sí, enviar'"></span>
+            </button>
+            <button @click="confirmSend = false" class="px-4 py-2.5 border rounded-lg text-sm hover:bg-gray-50">Cancelar</button>
+          </div>
+        </div>
+
+        <div x-show="currentSolicitud?.estado === 'enviado'" class="flex items-center gap-3 text-green-700 bg-green-50 rounded-xl p-4 border border-green-200">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>
+          <span class="font-medium text-sm">Email enviado correctamente al cliente</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════════════════════════════════
+         VIEW: SETTINGS
+    ══════════════════════════════════════════════════════════════════════ -->
+    <div x-show="view === 'settings'" class="p-6 fade-in max-w-3xl mx-auto">
+      <h1 class="text-2xl font-bold mb-6">Configuración</h1>
+
+      <!-- Tabs -->
+      <div class="flex gap-1 mb-6 bg-gray-100 rounded-xl p-1 w-fit">
+        <template x-for="tab in ['Conexión', 'Empresa', 'Materiales', 'Máquinas']" :key="tab">
+          <button @click="settingsTab = tab"
+                  :class="settingsTab === tab ? 'bg-white shadow text-gray-900 font-semibold' : 'text-gray-500 hover:text-gray-700'"
+                  class="px-4 py-2 rounded-lg text-sm transition"
+                  x-text="tab"></button>
+        </template>
+      </div>
+
+      <!-- Tab: Conexión -->
+      <div x-show="settingsTab === 'Conexión'" class="bg-white rounded-xl border p-6 space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">URL base de n8n (webhook)</label>
+          <input x-model="setupN8nBase" type="url" placeholder="https://n8n-....host/webhook"
+                 class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">APP_TOKEN</label>
+          <input x-model="setupToken" type="password"
+                 class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+        </div>
+        <button @click="saveSetup()"
+                class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-6 py-2.5 rounded-lg text-sm transition">
+          Guardar conexión
+        </button>
+        <div x-show="settingsSaved" class="text-green-600 text-sm font-medium">✓ Guardado</div>
+      </div>
+
+      <!-- Tab: Empresa -->
+      <div x-show="settingsTab === 'Empresa'" class="bg-white rounded-xl border p-6 space-y-4">
+        <p class="text-sm text-gray-500">Estos datos se muestran en los emails que se envían a los clientes. Se sincronizan con Google Sheets (hoja Config).</p>
+        <template x-for="field in [
+          {key:'empresa_nombre', label:'Nombre de empresa', type:'text'},
+          {key:'empresa_email', label:'Email de empresa', type:'email'},
+          {key:'empresa_telefono', label:'Teléfono', type:'tel'},
+          {key:'empresa_direccion', label:'Dirección', type:'text'},
+          {key:'margen_default', label:'Margen por defecto (%)', type:'number'},
+          {key:'dias_validez', label:'Días de validez presupuesto', type:'number'},
+        ]" :key="field.key">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1" x-text="field.label"></label>
+            <input x-model="empresaConfig[field.key]" :type="field.type"
+                   class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+          </div>
+        </template>
+        <button @click="saveEmpresaConfig()"
+                :disabled="loadingConfigSave"
+                class="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold px-6 py-2.5 rounded-lg text-sm transition">
+          <span x-text="loadingConfigSave ? 'Guardando...' : 'Guardar en Sheets'"></span>
+        </button>
+        <div x-show="settingsSaved" class="text-green-600 text-sm font-medium">✓ Guardado en Google Sheets</div>
+      </div>
+
+      <!-- Tab: Materiales -->
+      <div x-show="settingsTab === 'Materiales'" class="space-y-4">
+        <div class="bg-white rounded-xl border overflow-hidden">
+          <div class="flex items-center justify-between px-5 py-4 border-b">
+            <h3 class="font-semibold text-sm">Materiales disponibles</h3>
+            <button @click="addMaterialRow()" class="text-xs text-blue-600 hover:underline font-medium">+ Añadir material</button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead class="bg-gray-50 text-xs text-gray-500 uppercase">
+                <tr>
+                  <th class="text-left px-4 py-3">Tipo</th>
+                  <th class="text-left px-4 py-3">Diámetro (mm)</th>
+                  <th class="text-left px-4 py-3">€/barra</th>
+                  <th class="text-left px-4 py-3">Proveedor</th>
+                  <th class="px-4 py-3"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <template x-for="(mat, idx) in materialesEdit" :key="idx">
+                  <tr class="border-t hover:bg-gray-50">
+                    <td class="px-4 py-2"><input x-model="mat.material_tipo" type="text" class="w-full border rounded px-2 py-1 text-xs" /></td>
+                    <td class="px-4 py-2"><input x-model="mat.diametro_mm" type="number" class="w-24 border rounded px-2 py-1 text-xs" /></td>
+                    <td class="px-4 py-2"><input x-model="mat.precio_barra_EUR" type="number" step="0.01" class="w-24 border rounded px-2 py-1 text-xs" /></td>
+                    <td class="px-4 py-2"><input x-model="mat.proveedor" type="text" class="w-full border rounded px-2 py-1 text-xs" /></td>
+                    <td class="px-4 py-2"><button @click="materialesEdit.splice(idx,1)" class="text-red-400 hover:text-red-600 text-xs">✕</button></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <button @click="saveMateriales()" :disabled="loadingConfigSave"
+                class="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold px-6 py-2.5 rounded-lg text-sm transition">
+          <span x-text="loadingConfigSave ? 'Guardando...' : 'Guardar materiales en Sheets'"></span>
+        </button>
+        <div x-show="settingsSaved" class="text-green-600 text-sm font-medium">✓ Guardado</div>
+      </div>
+
+      <!-- Tab: Máquinas -->
+      <div x-show="settingsTab === 'Máquinas'" class="space-y-4">
+        <div class="bg-white rounded-xl border overflow-hidden">
+          <div class="flex items-center justify-between px-5 py-4 border-b">
+            <h3 class="font-semibold text-sm">Máquinas disponibles</h3>
+            <button @click="addMaquinaRow()" class="text-xs text-blue-600 hover:underline font-medium">+ Añadir máquina</button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead class="bg-gray-50 text-xs text-gray-500 uppercase">
+                <tr>
+                  <th class="text-left px-4 py-3">ID</th>
+                  <th class="text-left px-4 py-3">Nombre</th>
+                  <th class="text-left px-4 py-3">€/hora</th>
+                  <th class="text-left px-4 py-3">Descripción</th>
+                  <th class="px-4 py-3"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <template x-for="(maq, idx) in maquinasEdit" :key="idx">
+                  <tr class="border-t hover:bg-gray-50">
+                    <td class="px-4 py-2"><input x-model="maq.maquina_id" type="text" class="w-28 border rounded px-2 py-1 text-xs font-mono" /></td>
+                    <td class="px-4 py-2"><input x-model="maq.nombre" type="text" class="w-full border rounded px-2 py-1 text-xs" /></td>
+                    <td class="px-4 py-2"><input x-model="maq.tarifa_hora_EUR" type="number" step="0.5" class="w-20 border rounded px-2 py-1 text-xs" /></td>
+                    <td class="px-4 py-2"><input x-model="maq.descripcion" type="text" class="w-full border rounded px-2 py-1 text-xs" /></td>
+                    <td class="px-4 py-2"><button @click="maquinasEdit.splice(idx,1)" class="text-red-400 hover:text-red-600 text-xs">✕</button></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <button @click="saveMaquinas()" :disabled="loadingConfigSave"
+                class="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold px-6 py-2.5 rounded-lg text-sm transition">
+          <span x-text="loadingConfigSave ? 'Guardando...' : 'Guardar máquinas en Sheets'"></span>
+        </button>
+        <div x-show="settingsSaved" class="text-green-600 text-sm font-medium">✓ Guardado</div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- Toast notification -->
+<div x-show="toast.show" x-transition x-cloak
+     :class="toast.type === 'error' ? 'bg-red-600' : 'bg-gray-900'"
+     class="fixed bottom-6 right-6 text-white px-5 py-3 rounded-xl shadow-lg text-sm font-medium z-50 max-w-sm"
+     x-text="toast.msg"></div>
+
+<script>
+const CONFIG = {
+  get N8N_BASE() { return (localStorage.getItem('meca_n8n_base') || '').replace(/\/$/, ''); },
+  get APP_TOKEN() { return localStorage.getItem('meca_app_token') || ''; },
+  isConfigured() { return !!this.N8N_BASE && !!this.APP_TOKEN; },
+};
+
+async function api(path, method = 'GET', body = null) {
+  const opts = {
+    method,
+    headers: { 'Content-Type': 'application/json', 'X-App-Token': CONFIG.APP_TOKEN },
+  };
+  if (body) opts.body = JSON.stringify(body);
+  const res = await fetch(CONFIG.N8N_BASE + '/' + path, opts);
+  const text = await res.text();
+  if (!text) return {};
+  try { return JSON.parse(text); } catch(e) { return { _raw: text }; }
+}
+
+function mecaApp() {
+  return {
+    // ── State ──────────────────────────────────────────────────────────────
+    view: 'dashboard',
+    loading: false,
+    errorMsg: '',
+    pollingActive: false,
+    pollingTimer: null,
+
+    solicitudes: [],
+    counts: { pendiente: 0, en_revision: 0, enviado: 0 },
+    filtroEstado: 'todas',
+
+    currentSolicitud: null,
+    currentPresupuesto: null,
+    notasInternas: '',
+
+    loadingBudget: false,
+    loadingEdit: false,
+    loadingEmail: false,
+    loadingSend: false,
+    loadingConfigSave: false,
+
+    aiEditInstruction: '',
+    showExplicacion: false,
+
+    emailAsunto: '',
+    emailCuerpo: '',
+    emailViewMode: 'preview',
+    confirmSend: false,
+
+    // Settings
+    settingsTab: 'Conexión',
+    setupN8nBase: localStorage.getItem('meca_n8n_base') || '',
+    setupToken: localStorage.getItem('meca_app_token') || '',
+    settingsSaved: false,
+    empresaConfig: {},
+    materialesEdit: [],
+    maquinasEdit: [],
+
+    toast: { show: false, msg: '', type: 'success' },
+
+    // ── Init ───────────────────────────────────────────────────────────────
+    async init() {
+      if (CONFIG.isConfigured()) {
+        await this.loadSolicitudes();
+        this.startPolling();
+      }
+    },
+
+    isConfigured() { return CONFIG.isConfigured(); },
+
+    saveSetup() {
+      localStorage.setItem('meca_n8n_base', this.setupN8nBase.replace(/\/$/, ''));
+      localStorage.setItem('meca_app_token', this.setupToken);
+      this.settingsSaved = true;
+      setTimeout(() => this.settingsSaved = false, 2000);
+      this.loadSolicitudes();
+      this.startPolling();
+    },
+
+    // ── Navigation ─────────────────────────────────────────────────────────
+    goTo(v) { this.view = v; },
+
+    async openSolicitud(sol) {
+      this.currentSolicitud = sol;
+      this.currentPresupuesto = sol.presupuesto || null;
+      this.notasInternas = sol.notas_internas || '';
+      this.aiEditInstruction = '';
+      this.confirmSend = false;
+      this.emailAsunto = '';
+      this.emailCuerpo = '';
+      if (sol.presupuesto?.email_draft) {
+        try {
+          const d = JSON.parse(sol.presupuesto.email_draft);
+          this.emailAsunto = d.asunto || '';
+          this.emailCuerpo = d.cuerpo_html || '';
+        } catch(e) {}
+      }
+      this.goTo('detail');
+    },
+
+    // ── Data loading ───────────────────────────────────────────────────────
+    async loadSolicitudes() {
+      if (!CONFIG.isConfigured()) return;
+      this.loading = true;
+      this.errorMsg = '';
+      try {
+        const params = this.filtroEstado !== 'todas' ? `?estado=${this.filtroEstado}` : '';
+        const r = await api('meca/get-quotes' + params);
+        if (r.solicitudes) {
+          this.solicitudes = r.solicitudes;
+          this.counts.pendiente = this.solicitudes.filter(s => s.estado === 'pendiente').length;
+          this.counts.en_revision = this.solicitudes.filter(s => s.estado === 'en_revision').length;
+          this.counts.enviado = this.solicitudes.filter(s => s.estado === 'enviado').length;
+          this.pollingActive = true;
+        } else if (r.message || r._raw) {
+          this.errorMsg = r.message || 'Error de conexión con n8n';
+          this.pollingActive = false;
+        }
+      } catch(e) {
+        this.errorMsg = e.message;
+        this.pollingActive = false;
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    startPolling() {
+      if (this.pollingTimer) clearInterval(this.pollingTimer);
+      this.pollingTimer = setInterval(() => {
+        if (this.view === 'dashboard') this.loadSolicitudes();
+      }, 15000);
+    },
+
+    // ── Budget ─────────────────────────────────────────────────────────────
+    async generateBudget() {
+      if (!this.currentSolicitud) return;
+      this.loadingBudget = true;
+      try {
+        const r = await api('meca/generate-budget', 'POST', { solicitud_id: this.currentSolicitud.solicitud_id });
+        if (r.presupuesto_id || r.total_EUR) {
+          this.currentPresupuesto = r;
+          this.currentSolicitud.presupuesto = r;
+          this.currentSolicitud.estado = 'en_revision';
+          this.showToast('✅ Presupuesto generado: €' + Number(r.total_EUR).toFixed(2));
+          this.goTo('budget');
+        } else {
+          this.showToast(r.message || 'Error al generar el presupuesto', 'error');
+        }
+      } catch(e) { this.showToast(e.message, 'error'); }
+      finally { this.loadingBudget = false; }
+    },
+
+    // ── Edit with AI ───────────────────────────────────────────────────────
+    async editWithAI() {
+      if (!this.currentPresupuesto?.presupuesto_id || !this.aiEditInstruction.trim()) return;
+      this.loadingEdit = true;
+      try {
+        const r = await api('meca/edit-budget', 'POST', {
+          presupuesto_id: this.currentPresupuesto.presupuesto_id,
+          instruccion: this.aiEditInstruction,
+        });
+        if (r.presupuesto_id || r.total_EUR) {
+          Object.assign(this.currentPresupuesto, r);
+          this.aiEditInstruction = '';
+          this.showToast('✅ Presupuesto actualizado: €' + Number(r.total_EUR).toFixed(2));
+        } else {
+          this.showToast(r.message || 'Error al editar', 'error');
+        }
+      } catch(e) { this.showToast(e.message, 'error'); }
+      finally { this.loadingEdit = false; }
+    },
+
+    // ── Generate email ─────────────────────────────────────────────────────
+    async generateEmail() {
+      if (!this.currentPresupuesto?.presupuesto_id) return;
+      this.loadingEmail = true;
+      try {
+        const r = await api('meca/generate-email', 'POST', { presupuesto_id: this.currentPresupuesto.presupuesto_id });
+        if (r._email_asunto || r._email_cuerpo) {
+          this.emailAsunto = r._email_asunto || '';
+          this.emailCuerpo = r._email_cuerpo || '';
+          this.currentPresupuesto.email_draft = JSON.stringify({ asunto: r._email_asunto, cuerpo_html: r._email_cuerpo });
+          this.showToast('✅ Email generado');
+          this.goTo('email');
+        } else {
+          this.showToast(r.message || 'Error al generar email', 'error');
+        }
+      } catch(e) { this.showToast(e.message, 'error'); }
+      finally { this.loadingEmail = false; }
+    },
+
+    // ── Send quote ─────────────────────────────────────────────────────────
+    async sendQuote() {
+      if (!this.currentPresupuesto?.presupuesto_id) return;
+      this.loadingSend = true;
+      try {
+        const r = await api('meca/send-quote', 'POST', {
+          presupuesto_id: this.currentPresupuesto.presupuesto_id,
+          email_asunto: this.emailAsunto,
+          email_cuerpo: this.emailCuerpo,
+        });
+        if (!r.message?.includes('Error')) {
+          this.currentSolicitud.estado = 'enviado';
+          this.confirmSend = false;
+          this.showToast('✅ Email enviado a ' + this.currentSolicitud.email_cliente);
+          await this.loadSolicitudes();
+        } else {
+          this.showToast(r.message || 'Error al enviar', 'error');
+        }
+      } catch(e) { this.showToast(e.message, 'error'); }
+      finally { this.loadingSend = false; }
+    },
+
+    // ── Config ─────────────────────────────────────────────────────────────
+    async loadConfig() {
+      try {
+        const r = await api('meca/config');
+        if (r.config) {
+          this.empresaConfig = { ...r.config };
+        }
+        if (r.materiales) this.materialesEdit = r.materiales.map(m => ({...m}));
+        if (r.maquinas) this.maquinasEdit = r.maquinas.map(m => ({...m}));
+      } catch(e) { this.showToast('Error cargando config: ' + e.message, 'error'); }
+    },
+
+    async saveEmpresaConfig() {
+      this.loadingConfigSave = true;
+      try {
+        for (const [clave, valor] of Object.entries(this.empresaConfig)) {
+          await api('meca/config', 'POST', { tipo: 'config', clave, valor: String(valor) });
+        }
+        this.settingsSaved = true;
+        setTimeout(() => this.settingsSaved = false, 2000);
+        this.showToast('✅ Configuración guardada en Sheets');
+      } catch(e) { this.showToast(e.message, 'error'); }
+      finally { this.loadingConfigSave = false; }
+    },
+
+    async saveMateriales() {
+      this.loadingConfigSave = true;
+      try {
+        for (const mat of this.materialesEdit) {
+          await api('meca/config', 'POST', { tipo: 'material', data: mat });
+        }
+        this.settingsSaved = true;
+        setTimeout(() => this.settingsSaved = false, 2000);
+        this.showToast('✅ Materiales guardados');
+      } catch(e) { this.showToast(e.message, 'error'); }
+      finally { this.loadingConfigSave = false; }
+    },
+
+    async saveMaquinas() {
+      this.loadingConfigSave = true;
+      try {
+        for (const maq of this.maquinasEdit) {
+          await api('meca/config', 'POST', { tipo: 'maquina', data: maq });
+        }
+        this.settingsSaved = true;
+        setTimeout(() => this.settingsSaved = false, 2000);
+        this.showToast('✅ Máquinas guardadas');
+      } catch(e) { this.showToast(e.message, 'error'); }
+      finally { this.loadingConfigSave = false; }
+    },
+
+    addMaterialRow() {
+      this.materialesEdit.push({ material_tipo: '', diametro_mm: '', precio_barra_EUR: '', fecha_actualizacion: new Date().toISOString().split('T')[0], proveedor: '', notas: '' });
+    },
+    addMaquinaRow() {
+      this.maquinasEdit.push({ maquina_id: '', nombre: '', tarifa_hora_EUR: '', descripcion: '' });
+    },
+
+    // ── Watch settings tab ─────────────────────────────────────────────────
+    async watchSettingsTab(tab) {
+      if (['Empresa', 'Materiales', 'Máquinas'].includes(tab) && CONFIG.isConfigured()) {
+        await this.loadConfig();
+      }
+    },
+
+    // ── Helpers ────────────────────────────────────────────────────────────
+    parseSpecs(json) {
+      if (!json) return null;
+      try { return JSON.parse(json); } catch(e) { return null; }
+    },
+
+    formatDate(d) {
+      if (!d) return '';
+      try {
+        return new Date(d).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      } catch(e) { return d; }
+    },
+
+    showToast(msg, type = 'success') {
+      this.toast = { show: true, msg, type };
+      setTimeout(() => this.toast.show = false, 3500);
+    },
+  };
+}
+</script>
+</body>
+</html>

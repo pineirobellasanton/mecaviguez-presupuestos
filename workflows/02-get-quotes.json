@@ -1,0 +1,171 @@
+{
+  "name": "[MECA] Get Quotes",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "meca/get-quotes",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "eba08117-b648-4bd0-979c-fadfcb959f8b",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -200,
+        300
+      ],
+      "webhookId": "a0bad0d6-9c7e-4e96-869b-94e6a3e3a6d3"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst token = $input.item.json.headers?.['x-app-token'] || '';\nconst validToken = $env.MECA_APP_TOKEN || '';\nif (!validToken || token !== validToken) throw new Error('Unauthorized');\nreturn { filtroEstado: ($input.item.json.query?.estado || '') };\n"
+      },
+      "id": "a005e224-de5a-45ea-8d9e-d8627bf2ac47",
+      "name": "Auth: Validar Token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "dataLocationOnSheet": {
+          "values": {}
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Solicitudes",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "6a156bec-6d6b-4ece-aac8-6b825acc4999",
+      "name": "Sheets: Get Solicitudes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        460,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "dataLocationOnSheet": {
+          "values": {}
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "1g9DbrXaEdfLdq-auKrzT8Q1xXtZr8stwO4pw4BTBa9k",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Presupuestos_V2",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "d3eea88e-9baa-4108-be2e-1009ac712e88",
+      "name": "Sheets: Get Presupuestos",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        460,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst presupuestos = $('Sheets: Get Presupuestos').all().map(i => i.json);\nconst solicitudes = $('Sheets: Get Solicitudes').all().map(i => i.json);\nconst filtroEstado = $('Auth: Validar Token').item.json.filtroEstado || '';\nconst result = solicitudes\n  .filter(s => !filtroEstado || s.estado === filtroEstado)\n  .map(s => ({\n    ...s,\n    presupuesto: presupuestos.find(p => p.solicitud_id === s.solicitud_id) || null\n  }))\n  .sort((a, b) => Number(b.solicitud_id) - Number(a.solicitud_id));\nreturn { solicitudes: result, total: result.length };\n"
+      },
+      "id": "e03cc9cb-e9c7-45dc-9772-280187f63c1c",
+      "name": "Code: Join y Filtrar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "e5cd47cd-7478-4003-a298-172aee158296",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        980,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Auth: Validar Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auth: Validar Token": {
+      "main": [
+        [
+          {
+            "node": "Sheets: Get Solicitudes",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sheets: Get Presupuestos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheets: Get Presupuestos": {
+      "main": [
+        [
+          {
+            "node": "Code: Join y Filtrar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Join y Filtrar": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
